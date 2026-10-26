@@ -1,0 +1,48 @@
+{
+  "name": "uniconnect",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "UniConnect - University Systems Integration Hub",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "workspaces": [
+    "apps/simulators",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n sis,hr,api,web -c cyan,magenta,green,yellow \"npm run dev:sis -w @uniconnect/simulators\" \"npm run dev:hr -w @uniconnect/simulators\" \"npm run dev -w @uniconnect/api\" \"npm run dev -w @uniconnect/web\"",
+    "db:migrate": "npm run db:migrate -w @uniconnect/api",
+    "db:status": "npm run db:status -w @uniconnect/api",
+    "db:seed": "npm run db:seed -w @uniconnect/api",
+    "sim:advance": "npm run advance -w @uniconnect/simulators",
+    "sim:fault": "npm run fault -w @uniconnect/simulators",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "test:e2e": "playwright test",
+    "build": "npm run build --workspaces",
+    "openapi:export": "npm run openapi:export -w @uniconnect/api",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.56.1",
+    "concurrently": "9.2.5",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "16.5.0",
+    "prettier": "3.9.10",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.0",
+    "vite": "7.3.7"
+  },
+  "overrides": {
+    "vite": "7.3.7"
+  }
+}
