@@ -55,3 +55,50 @@ Commands run (all passed):
 - `npx eslint .`, `npx prettier --write .`, API `tsc --noEmit`, `npm run build -w @uniconnect/api`
 
 Next action: build `apps/web` (React + TypeScript dashboard).
+
+## Phase 9–13 — Frontend, E2E, CI (checkpoints 2–3)
+
+- `4d98265` React dashboard: 11 required screens plus audit log; component tests (10).
+- `777fc65` Playwright E2E (isolated `uniconnect_e2e` DB), GitHub Actions CI, `TRUST_PROXY`,
+  configuration tests.
+- Bugs found by driving the real UI and fixed:
+  - Login stayed on the login page after a 200: `queryClient.clear()` detached the active
+    `/auth/me` observer. Now only non-auth queries are removed.
+  - Run item list could freeze on a mid-run snapshot: the run status is now part of the query key.
+- Flaky test found during final verification and fixed: the 202 response of `POST …/sync` can
+  already report `running` (the run starts in the background). The test now accepts both
+  states; the API suite then passed three consecutive runs.
+
+## Phase 14–18 — Hardening, documentation, final verification (2026-10-26)
+
+integration-testing, final-verification), screenshots in `docs/screenshots/` taken from the
+running app.
+
+Final verification, all run in this environment (local PostgreSQL 16, Chromium):
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Clean install | `npm ci` | pass |
+| Formatting | `npm run format:check` | pass |
+| Lint | `npm run lint` | pass |
+| Type check (3 workspaces + E2E) | `npm run typecheck` | pass |
+| Migrations | `db:migrate` twice (second a no-op), `db:status`, `db:seed` | pass |
+| From empty database | migrate + status + seed on a new temporary DB (dropped afterwards) | pass |
+| Simulator tests | `npm test` | 6/6 |
+| API unit + PostgreSQL integration + OpenAPI | `npm test` | 71/71 |
+| Web component tests | `npm test` | 10/10 |
+| Production build (API + web) | `npm run build` | pass |
+| End-to-end | `npm run test:e2e` | 3/3 |
+| OpenAPI drift | `openapi:export` + `git diff --exit-code` | no drift |
+| Compose file | `docker compose config --quiet` | valid |
+| Dependencies | `npm audit --omit=dev --audit-level=high` (and full `npm audit`) | 0 vulnerabilities |
+| Secret scan | `git grep` for keys/tokens/local DB password | none |
+| Manual walkthrough | Playwright-driven browser session on `npm run dev`: login, sync both sources, revision 2 sync (8 created / 3 updated / 109 unchanged / 2 skipped / 4 failed), failure detail, integrations, users, audit, system, mobile layout | as expected, no page errors |
+
+Not run here:
+- `docker compose up` — the Docker daemon runs, but Docker Hub returned **429 Too Many Requests**
+  for `postgres:16-alpine`, so the containerised database could not be started. The same
+  PostgreSQL major version ran locally instead. The CI workflow uses the image as a service.
+- GitHub Actions itself has not run yet; it will on the next push.
+
+Known limitations: see `docs/security.md#known-limitations`.

@@ -181,8 +181,9 @@ describe('synchronisation API', () => {
     const started = await post('/api/v1/integrations/sis/sync', 'operator');
     expect(started.statusCode).toBe(202);
     runId = started.json().id;
+    // The run executes in the background, so it may already be running when the 202 is built.
+    expect(['queued', 'running']).toContain(started.json().status);
     expect(started.json()).toMatchObject({
-      status: 'queued',
       trigger: 'manual',
       triggeredBy: 'operator@uniconnect.test',
     });
