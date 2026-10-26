@@ -106,5 +106,25 @@ Known limitations: see `docs/security.md#known-limitations`.
 
 Local commits: `0ee110b`, `4d98265`, `777fc65`, `9735441` (+ this log update), pushed to
 
-**Next action:** watch the first GitHub Actions run on the pushed branch and fix anything that
-differs from this environment (it uses the Docker `postgres:16-alpine` service).
+GitHub Actions: run 1 failed only on `format:check` of this log (edited after local checks);
+fixed in `bfdceee`. Run 2 (`bfdceee`) passed every step, including PostgreSQL integration tests and
+E2E.
+
+## Acceptance check (2026-10-26)
+
+Location note: `/home/ramez/Projects/design` does not exist in this cloud container; the check ran
+on the clone of the same repository at `/home/user/design` (branch
+
+| Check                                                                               | Result                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.env` has every required key (values not printed)                                  | pass                                                                                                                                                                                                                                               |
+| Local PostgreSQL 16: `db:migrate` (up to date), `db:status`, `db:seed` (idempotent) | pass                                                                                                                                                                                                                                               |
+| Docker Hub                                                                          | **no longer rate-limited**: `postgres:16-alpine` pulled on the first attempt                                                                                                                                                                       |
+| Compose database setup                                                              | image + `infra/postgres/init` in a throwaway container on port 55432 created `uniconnect_dev/_test/_e2e`; migrate + seed from empty passed; container removed. Compose itself was not started because the local PostgreSQL already uses port 5432. |
+| `npm run dev`                                                                       | web 200, API live/ready, both simulators healthy, `/api/docs` 200                                                                                                                                                                                  |
+| Demo logins (admin, operator, viewer)                                               | 200 with the expected role; wrong password 401; no session 401; viewer `POST …/sync` 403                                                                                                                                                           |
+| Browser workflow (operator)                                                         | login → dashboard → integrations → HR sync with confirmation → run finished (48 fetched, 43 unchanged, 2 skipped, 3 failed) → failures → staff search → system status → sign out; no page errors                                                   |
+| Idempotency over the API                                                            | SIS sync twice: second run 112 unchanged, 0 created/updated                                                                                                                                                                                        |
+| `npm test`                                                                          | 6 + 71 + 10 passed                                                                                                                                                                                                                                 |
+
+No defects found. Processes started for the check were stopped.
