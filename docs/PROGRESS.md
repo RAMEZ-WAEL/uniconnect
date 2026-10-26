@@ -36,6 +36,7 @@ Compose service). Databases `uniconnect_dev` and `uniconnect_test`, role `unicon
 ## Phase 3–8 — Backend, database, integrations, sync, auth, audit (checkpoint 1)
 
 Completed:
+
 - `apps/simulators`: SIS (API key, offset pagination, snake_case) and HR (bearer token, cursor
   pagination, camelCase, department lookup) as separate Fastify services with deterministic
   synthetic data, three data revisions, fault injection (`flaky`/`down`/`slow`) and a control CLI.
@@ -46,6 +47,7 @@ Completed:
   run per source, OpenAPI generated from zod schemas (`docs/openapi.json`).
 
 Commands run (all passed):
+
 - `npm run db:migrate`, `npm run db:status`, `npm run db:seed` (twice; second run idempotent)
 - `npm test -w @uniconnect/api` → 6 files, 68 tests passed (real PostgreSQL `uniconnect_test`,
   real simulator HTTP servers)
