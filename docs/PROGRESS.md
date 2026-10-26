@@ -102,3 +102,9 @@ Not run here:
 - GitHub Actions itself has not run yet; it will on the next push.
 
 Known limitations: see `docs/security.md#known-limitations`.
+
+Local commits: `0ee110b`, `4d98265`, `777fc65`, `9735441` (+ this log update), pushed to
+
+**Next action:** watch the first GitHub Actions run on the pushed branch and fix anything that
+differs from this environment (it uses the Docker `postgres:16-alpine` service).
+
