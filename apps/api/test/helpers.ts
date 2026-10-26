@@ -75,6 +75,7 @@ export function testConfig(
       hr: { baseUrl: urls.hrUrl, apiKey: HR_KEY },
     },
     healthCheckIntervalMs: 0,
+    trustProxy: false,
     loginRateLimit: { max: 1000, windowMs: 60_000 },
     ...overrides,
   };

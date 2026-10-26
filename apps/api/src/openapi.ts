@@ -18,6 +18,7 @@ export async function buildOpenApiDocument(): Promise<unknown> {
       hr: { baseUrl: 'http://unused', apiKey: 'unused' },
     },
     healthCheckIntervalMs: 0,
+    trustProxy: false,
     loginRateLimit: { max: 1, windowMs: 1000 },
   };
   const app = await buildApp({

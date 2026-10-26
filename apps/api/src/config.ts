@@ -16,6 +16,7 @@ const envSchema = z.object({
   SIS_API_KEY: z.string().min(8, 'SIS_API_KEY must be at least 8 characters'),
   HR_API_KEY: z.string().min(8, 'HR_API_KEY must be at least 8 characters'),
   HEALTH_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(60),
+  TRUST_PROXY: bool.default(false),
 });
 
 export interface AppConfig {
@@ -29,6 +30,8 @@ export interface AppConfig {
   databaseUrl: string;
   sources: Record<'sis' | 'hr', { baseUrl: string; apiKey: string }>;
   healthCheckIntervalMs: number;
+  /** Trust X-Forwarded-* headers. Enable only behind a reverse proxy you control. */
+  trustProxy: boolean;
   loginRateLimit: { max: number; windowMs: number };
 }
 
@@ -59,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       hr: { baseUrl: e.HR_BASE_URL, apiKey: e.HR_API_KEY },
     },
     healthCheckIntervalMs: e.HEALTH_CHECK_INTERVAL_SECONDS * 1000,
+    trustProxy: e.TRUST_PROXY,
     loginRateLimit: { max: 10, windowMs: 60_000 },
   };
 }

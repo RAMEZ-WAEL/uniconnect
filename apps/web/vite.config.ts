@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: Number(process.env.WEB_PORT ?? 5173),
     strictPort: true,
     // The browser talks to the API through the dev server, so cookies stay same-origin.
     proxy: { '/api': { target: apiTarget, changeOrigin: false } },

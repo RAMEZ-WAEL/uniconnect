@@ -73,7 +73,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
         ? incoming
         : randomUUID();
     },
-    trustProxy: false,
+    trustProxy: config.trustProxy,
     bodyLimit: 64 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
 
