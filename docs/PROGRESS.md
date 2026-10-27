@@ -128,3 +128,39 @@ on the clone of the same repository at `/home/user/design` (branch
 | `npm test`                                                                          | 6 + 71 + 10 passed                                                                                                                                                                                                                                 |
 
 No defects found. Processes started for the check were stopped.
+
+## Local run repair (2026-10-27)
+
+`5f94e13`, in sync with origin, clean tree before the repair.
+
+**Cause.** `.env` pointed every database URL at `localhost:5432`. That port belongs to a
+PostgreSQL server of another project, which has no `uniconnect` role, so the API failed with
+`role "uniconnect" does not exist` and never listened on :4000. Vite therefore reported
+`ECONNREFUSED 127.0.0.1:4000`. The UniConnect Compose database could not take 5432 because the
+port was hard-coded. (A Vite server on `[::1]:5173` belongs to another project as well; it was
+left alone.)
+
+**Change.**
+
+- `docker-compose.yml`: host port is now `${POSTGRES_HOST_PORT:-5432}` (default unchanged).
+- `.env.example`: documents `POSTGRES_HOST_PORT`.
+- Local `.env` (not committed): `POSTGRES_HOST_PORT=55432`; dev/test/E2E URLs use `localhost:55432`.
+
+| Check                                | Result                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `docker compose up -d postgres`      | healthy on `127.0.0.1:55432`, existing `uniconnect_uniconnect-pgdata` volume reused         |
+| `db:migrate`, `db:status`, `db:seed` | 0001 + 0002 applied; demo users created                                                     |
+| `npm run dev`                        | API live/ready 200, `/api/docs` 200, web `/login` 200, proxy `/api/v1/health/ready` 200     |
+| Logins via the Vite proxy            | admin/operator/viewer 200 with correct roles; wrong password 401; no session 401            |
+| RBAC                                 | viewer sync 403; `/users` viewer 403, operator 403, admin 200; foreign Origin 403           |
+| SIS sync (operator), then repeat     | 121 fetched / 112 created / 3 skipped / 6 failed (injected); repeat 112 unchanged, 0 writes |
+| `npm run verify`                     | format, lint, typecheck, build pass; tests 6 + 71 + 10 passed                               |
+
+E2E: `npm run test:e2e` first failed before any test ran because Playwright's
+`chromium_headless_shell-1194` is not installed on this machine, and `npx playwright install chromium`
+stalled with no progress for about 40 minutes. The suite then ran with the cached
+`chromium_headless_shell-1248` through a temporary, uncommitted config override
+(`launchOptions.executablePath`): **3 passed** (operator sync/failure/retry, viewer read-only, admin
+users + audit). On a fresh machine run `npx playwright install chromium` first.
+
+The dev stack was left running (`npm run dev`, database container `uniconnect-postgres-1`).
