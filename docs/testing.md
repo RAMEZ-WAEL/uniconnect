@@ -6,10 +6,11 @@
 | API unit tests        | `apps/api/test/{adapters,engine,config}.test.ts`        | pure functions, in-memory fakes                                                               | `npm test -w @uniconnect/api`        |
 | API integration tests | `apps/api/test/{database,sync.integration,api}.test.ts` | **real PostgreSQL** (`TEST_DATABASE_URL`) and **real simulator HTTP servers** on random ports | `npm test -w @uniconnect/api`        |
 | OpenAPI drift         | `apps/api/test/openapi.test.ts`                         | route definitions vs `docs/openapi.json`                                                      | `npm test -w @uniconnect/api`        |
+| Regression tests      | `apps/api/test/robustness.test.ts`                      | real PostgreSQL, sources that misbehave on purpose                                            | `npm test -w @uniconnect/api`        |
 | Web component tests   | `apps/web/test`                                         | jsdom + React Testing Library, `fetch` stubbed per test                                       | `npm test -w @uniconnect/web`        |
 | End-to-end            | `e2e/`                                                  | full stack in Chromium, isolated `uniconnect_e2e` database                                    | `npm run test:e2e`                   |
 
-`npm test` runs the first five; CI also runs the E2E suite.
+`npm test` runs all but the last; CI also runs the E2E suite.
 
 ## What is covered
 
@@ -41,6 +42,54 @@
 - **E2E:** operator sync → failure inspection → source fix → single-record retry → sign out;
   viewer read access and a direct API call refused with 403; admin creates and deactivates a user
   and finds both actions in the audit log.
+
+- **Accessibility:** axe (WCAG 2.1 A and AA) on every page, in light and dark mode, and no page may
+  scroll sideways at 390 or 1280 px.
+
+## Latest verified results (2026-12-24)
+
+| Check                                                     | Result                        |
+| --------------------------------------------------------- | ----------------------------- |
+| `npm test`                                                | 6 + 100 + 18 = 124 passed     |
+| `npm run test:e2e`                                        | 19 passed                     |
+| `npm run verify` (format, lint, types, tests, build)      | clean                         |
+| `npm audit` (all dependencies)                            | 0 vulnerabilities             |
+| Schemathesis, generated requests as operator and as admin | 4,948 requests, no 5xx answer |
+| 6,000 requests with hostile values on real ids, as admin  | no 5xx answer                 |
+
+## Robustness review (2026-12-24)
+
+The code was read again as a reviewer would, and every suspicion was written down as a test first. These
+are the ones that failed. Tests: `apps/api/test/robustness.test.ts` (A), `e2e/regressions.spec.ts` (E),
+`apps/web/test/format.test.ts` (W).
+
+| #   | Finding                                                                                               | Effect                                                                                              | Test |
+| --- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---- |
+| R1  | A NUL character or half a surrogate pair in one record                                                | The whole run failed instead of that record                                                         | A    |
+| R2  | A number handed from one student to another within a feed                                             | A conflict that was none; such records are now tried again at the end                               | A    |
+| R3  | An empty, repeated or circular page from the source                                                   | The run was called a success although records were missing                                          | A    |
+| R4  | A response cut off half way                                                                           | Treated as bad data and not retried                                                                 | A    |
+| R5  | A run that could not save its result, or not start at all                                             | Stayed "running" and blocked its source until a restart                                             | A    |
+| R6  | Starting a second API process                                                                         | Declared the running syncs of the first one dead. Every run now holds a lease                       | A    |
+| R7  | A lost idle database connection                                                                       | Ended the API process                                                                               | A    |
+| R8  | A run left over for more than 25 days                                                                 | The API could not start: the duration did not fit its column                                        | A    |
+| R9  | The session was extended but not its cookie                                                           | Signed out after eight hours in the middle of work                                                  | A    |
+| R10 | Two administrators demoting each other at once                                                        | Nobody left who could manage users                                                                  | A    |
+| R11 | `X-Forwarded-For` written by the client                                                               | Every guess counted as a new address for the login limit                                            | A    |
+| R12 | Unusual input (NUL characters in text, search and ids)                                                | 500                                                                                                 | A    |
+| R13 | A dismissed failure came back with the next sync                                                      | Dismissing had no lasting effect. It now stays dismissed until the source sends something different | A, E |
+| R14 | Two people dismissing one failure at once                                                             | Both were told it worked, two audit entries                                                         | A    |
+| R15 | Audit entries were written after the change, not with it                                              | A change could exist without its entry                                                              | A    |
+| R16 | "Settings saved" was never visible, and a health check threw away unsaved settings                    | Lost input                                                                                          | E    |
+| R17 | Opening a failure jumped back to page 1 of the list                                                   | Lost place                                                                                          | E    |
+| R18 | A page past the end said there are no records                                                         | Misleading                                                                                          | E    |
+| R19 | The search box kept its text after the search was cleared from the menu                               | Box and list disagreed                                                                              | E    |
+| R20 | A server that is down looked like being signed out, and "Sign out" claimed success when it had failed | The session was still open                                                                          | E    |
+| R21 | One failed refresh replaced the page, and the form on it, by an error                                 | Lost input                                                                                          | E    |
+| R22 | The next page opened scrolled down; on a phone, a tapped failure opened out of sight                  | Looked as if nothing had happened                                                                   | E    |
+| R23 | Tables on phones showed the first two columns; the run table hid "Failed" on a laptop                 | Rows are cards on small screens, run columns fit at 1280 px                                         | E    |
+| R24 | Link contrast on the selected row, record payload not reachable by keyboard                           | Accessibility                                                                                       | E    |
+| R25 | 1 min 60 s                                                                                            | Now 2 min 0 s                                                                                       | W    |
 
 ## Test databases
 

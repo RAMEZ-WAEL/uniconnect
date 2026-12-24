@@ -16,18 +16,18 @@ source fixes its data and one record is retried.
 
 ## What it does
 
-| Capability                     | Details                                                                                                                                                                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Two independent source systems | A **Student Information System** (API key, page/per_page pagination, snake_case, coded statuses) and an **HR / Staff Directory** (bearer token, cursor pagination, camelCase, department lookup). Each runs as its own HTTP service with its own data and failure modes. |
-| Validation and normalisation   | Per-source schemas, status-code mapping, email/whitespace normalisation, reference-data checks (unknown departments), real-date checks.                                                                                                                                  |
-| Idempotent synchronisation     | Every record ends up _created_, _updated_, _unchanged_, _skipped_ or _failed_. Change detection uses a content hash; re-running a sync on unchanged data writes nothing.                                                                                                 |
-| Duplicate prevention           | Unique keys per source record and per business number; duplicates inside a feed are skipped; collisions become _conflict_ failures.                                                                                                                                      |
-| Reliability                    | Bounded retries with exponential backoff and jitter for transient errors (timeouts, 429, 5xx); permanent errors are never retried automatically. A database index guarantees one active run per source. Runs interrupted by a restart are marked failed.                 |
-| Honest outcomes                | Runs finish as `succeeded`, `partially_failed` or `failed`, with counters, attempts, duration and an error summary.                                                                                                                                                      |
-| Failure inbox                  | Every failed record keeps its error, validation issues, attempt count and the original payload. Operators retry one record or all of a run's failures; admins can dismiss with a reason.                                                                                 |
-| Security                       | Email/password login, scrypt hashes, HttpOnly session cookies (only the token hash is stored), server-enforced RBAC (`admin`, `operator`, `viewer`), login rate limiting, CSRF defences, security headers.                                                               |
-| Observability                  | Structured JSON logs with request IDs, append-only audit log, integration health checks, `/health/live`, `/health/ready`, a system status page.                                                                                                                          |
-| API documentation              | OpenAPI 3 generated from the same zod schemas that validate requests: Swagger UI at `/api/docs`, committed spec in [`docs/openapi.json`](docs/openapi.json).                                                                                                             |
+| Capability                     | Details                                                                                                                                                                                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two independent source systems | A **Student Information System** (API key, page/per_page pagination, snake_case, coded statuses) and an **HR / Staff Directory** (bearer token, cursor pagination, camelCase, department lookup). Each runs as its own HTTP service with its own data and failure modes.    |
+| Validation and normalisation   | Per-source schemas, status-code mapping, email/whitespace normalisation, reference-data checks (unknown departments), real-date checks.                                                                                                                                     |
+| Idempotent synchronisation     | Every record ends up _created_, _updated_, _unchanged_, _skipped_ or _failed_. Change detection uses a content hash; re-running a sync on unchanged data writes nothing.                                                                                                    |
+| Duplicate prevention           | Unique keys per source record and per business number; duplicates inside a feed are skipped; collisions become _conflict_ failures.                                                                                                                                         |
+| Reliability                    | Bounded retries with exponential backoff and jitter for transient errors (timeouts, 429, 5xx); permanent errors are never retried automatically. A database index guarantees one active run per source. Runs interrupted by a restart are marked failed.                    |
+| Honest outcomes                | Runs finish as `succeeded`, `partially_failed` or `failed`, with counters, attempts, duration and an error summary.                                                                                                                                                         |
+| Failure inbox                  | Every failed record keeps its error, validation issues, attempt count and the original payload. Operators retry one record or all of a run's failures; admins can dismiss with a reason, and a dismissed record stays dismissed until the source sends something different. |
+| Security                       | Email/password login, scrypt hashes, HttpOnly session cookies (only the token hash is stored), server-enforced RBAC (`admin`, `operator`, `viewer`), login rate limiting, CSRF defences, security headers.                                                                  |
+| Observability                  | Structured JSON logs with request IDs, append-only audit log, integration health checks, `/health/live`, `/health/ready`, a system status page.                                                                                                                             |
+| API documentation              | OpenAPI 3 generated from the same zod schemas that validate requests: Swagger UI at `/api/docs`, committed spec in [`docs/openapi.json`](docs/openapi.json).                                                                                                                |
 
 ### Screenshots
 
@@ -193,8 +193,8 @@ Production-style run: `npm run build`, then `npm start -w @uniconnect/api` and s
 ## Limitations
 
 UniConnect is a portfolio project, not a production service. Notable gaps are listed in
-[`docs/security.md`](docs/security.md#known-limitations): no SSO, single-instance in-process job
-runner, in-memory login rate limiting, records deleted at the source are not detected.
+[`docs/security.md`](docs/security.md#known-limitations): no SSO, syncs run inside the API
+process (no job queue), in-memory login rate limiting, records deleted at the source are not detected.
 
 ## How this was built
 

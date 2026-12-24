@@ -175,3 +175,15 @@ stalled with no progress for about 40 minutes. The suite then ran with the cache
 users + audit). On a fresh machine run `npx playwright install chromium` first.
 
 The dev stack was left running (`npm run dev`, database container `uniconnect-postgres-1`).
+
+## Robustness review (2026-12-24)
+
+- Read all of the code again as a reviewer, tried to break the running system by hand and with generated
+  requests. 25 findings, each with a test that failed first: [testing.md](testing.md#robustness-review-2026-12-24).
+- New pieces: `sync/run-lease.ts` (advisory lock per run), `lib/text.ts` (text PostgreSQL can store), and in the web
+  app `useSearchText`, `usePageFallback`, `useTitle`, `RefreshError`, `ErrorBoundary`, `SortSelect`.
+- Dependencies updated within their major versions (jsdom 26 to 27): `npm audit` reports 0 vulnerabilities, development
+  packages included.
+- Checks: `npm run verify` clean, 6 + 100 + 18 tests passed, E2E 19 passed.
+
+Next action: none planned. Ideas that are deliberately left out are listed under limitations in the README.
