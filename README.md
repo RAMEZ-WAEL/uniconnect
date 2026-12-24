@@ -9,6 +9,11 @@ synchronisation observable, retryable and auditable through a role-based web das
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
+**25-second demo:** a sync saves the good records and keeps the bad ones with their reason. Then the
+source fixes its data and one record is retried.
+
+![Demo: sync, failure inspection, retry](docs/demo.gif)
+
 ## What it does
 
 | Capability                     | Details                                                                                                                                                                                                                                                                  |

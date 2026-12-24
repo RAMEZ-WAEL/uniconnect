@@ -1,5 +1,14 @@
 # UniConnect — Progress Log
 
+> The entries below were written during development in a private repository that also held an unrelated
+> older project. This public repository contains only the UniConnect commits, so the commit ids, branch
+> name and paths in the entries refer to the private one.
+
+## Publication (2026-12-24)
+
+- README: demo recording, how the project was built, copyright notice. Screenshots retaken at 2x.
+- `npm run verify` before publishing: format, lint, typecheck and build pass; tests 6 + 71 + 10 passed.
+
 ## Phase 0 — Environment inspection (2026-10-26)
 
 **Location mismatch.** The brief names `design`. This session runs in a
