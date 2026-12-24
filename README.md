@@ -191,6 +191,11 @@ UniConnect is a portfolio project, not a production service. Notable gaps are li
 [`docs/security.md`](docs/security.md#known-limitations): no SSO, single-instance in-process job
 runner, in-memory login rate limiting, records deleted at the source are not detected.
 
-## License
+## How this was built
 
-MIT
+
+The design decisions, the review findings and the checks are written down in [docs](docs/), so you can judge the result yourself.
+
+## Copyright
+
+Copyright (c) 2026 Ramez Wael. All rights reserved. The code is published for viewing as a portfolio project.

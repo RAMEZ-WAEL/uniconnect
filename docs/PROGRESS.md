@@ -2,10 +2,10 @@
 
 ## Phase 0 — Environment inspection (2026-10-26)
 
-**Location mismatch.** The brief names `/home/ramez/Projects/design`. This session runs in a
+**Location mismatch.** The brief names `design`. This session runs in a
 cloud container where that path does not exist. The same GitHub repository
 (`RAMEZ-WAEL/design`) is cloned at `/home/user/design`, and all work happens there.
-`/home/ramez/Projects/uniconnect` was not accessed.
+`uniconnect` was not accessed.
 
 | Item                          | Finding                                                                                                                                                                                                    |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -112,7 +112,7 @@ E2E.
 
 ## Acceptance check (2026-10-26)
 
-Location note: `/home/ramez/Projects/design` does not exist in this cloud container; the check ran
+Location note: `design` does not exist in this cloud container; the check ran
 on the clone of the same repository at `/home/user/design` (branch
 
 | Check                                                                               | Result                                                                                                                                                                                                                                             |
