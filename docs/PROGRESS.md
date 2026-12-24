@@ -7,7 +7,9 @@
 ## Publication (2026-12-24)
 
 - README: demo recording, how the project was built, copyright notice. Screenshots retaken at 2x.
-- `npm run verify` before publishing: format, lint, typecheck and build pass; tests 6 + 71 + 10 passed.
+- React Router 7.18.8 and semver 7.8.6 replace versions with known advisories. Two moderate advisories remain in
+  `glob`/`minimatch`, pulled in by the Swagger UI plugin; CI fails on high severity only.
+- `npm run verify` after the upgrade: format, lint, typecheck and build pass; tests 6 + 71 + 10 passed.
 
 ## Phase 0 — Environment inspection (2026-10-26)
 
