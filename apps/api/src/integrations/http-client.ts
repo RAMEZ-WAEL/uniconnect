@@ -71,13 +71,17 @@ export interface JsonRequest {
 
 /** One HTTP GET returning parsed JSON. Maps every failure to a classified SourceError. */
 export async function getJson(req: JsonRequest): Promise<unknown> {
+  // The body is read inside the same `try`: a connection that drops half way through it is as
+  // temporary as one that never opened, and must be retried rather than reported as bad JSON.
   let response: Response;
+  let body = '';
   try {
     response = await fetch(req.url, {
       headers: { accept: 'application/json', ...req.headers },
       signal: AbortSignal.timeout(req.timeoutMs),
       redirect: 'error',
     });
+    if (response.ok) body = await response.text();
   } catch (error) {
     const name = (error as Error).name;
     const reason =
@@ -93,7 +97,7 @@ export async function getJson(req: JsonRequest): Promise<unknown> {
     );
   }
   try {
-    return await response.json();
+    return JSON.parse(body);
   } catch {
     throw new SourceError(
       'permanent',

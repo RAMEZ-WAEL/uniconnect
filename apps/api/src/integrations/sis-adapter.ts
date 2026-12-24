@@ -8,7 +8,7 @@ import type {
   Normalizer,
   SourceAdapter,
 } from './types.js';
-import { externalIdOf, invalid, issuesFrom } from './validation.js';
+import { externalIdOf, invalid, issuesFrom, sourceText } from './validation.js';
 
 const STATUS_MAP = {
   ENR: 'enrolled',
@@ -17,7 +17,7 @@ const STATUS_MAP = {
   WDN: 'withdrawn',
 } as const;
 
-const name = z.string().trim().min(1, 'Required').max(100);
+const name = sourceText(100);
 
 const sisStudentSchema = z.object({
   id: z.string().regex(/^SIS-\d{6}$/, 'Expected an id like SIS-000001'),
@@ -32,7 +32,7 @@ const sisStudentSchema = z.object({
     .toLowerCase()
     .pipe(z.email({ error: 'Invalid email address' })),
   program: z.object(
-    { code: z.string().trim().min(1).max(20), title: z.string().trim().min(1).max(200) },
+    { code: sourceText(20), title: sourceText(200) },
     { error: 'Programme is required' },
   ),
   status: z.enum(['ENR', 'LOA', 'GRD', 'WDN'], { error: 'Unknown enrolment status code' }),
@@ -130,8 +130,13 @@ export function createSisAdapter(
           await get(`/api/students?page=${page}&per_page=${settings.pageSize}`, stats),
         );
         if (!body.success) throw new Error('SIS returned an unexpected page format');
-        yield body.data.data;
-        if (page >= body.data.meta.total_pages || body.data.data.length === 0) return;
+        const { data, meta } = body.data;
+        // A source that repeats a page or stops early would otherwise look like a complete feed.
+        if (meta.page !== page) throw new Error('SIS returned a page other than the one requested');
+        if (data.length === 0 && page < meta.total_pages)
+          throw new Error(`SIS returned an empty page ${page} of ${meta.total_pages}`);
+        yield data;
+        if (page >= meta.total_pages) return;
       }
     },
 

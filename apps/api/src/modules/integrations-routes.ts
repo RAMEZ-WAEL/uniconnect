@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Api, AppDeps } from '../app.js';
 import { recordAudit } from '../audit/audit.js';
+import { withTransaction } from '../db/pool.js';
 import { actorOf, requirePermission } from '../http/auth-hooks.js';
 import { errors, iso } from '../http/schemas.js';
 import { badRequest, notFound } from '../lib/errors.js';
@@ -149,13 +150,16 @@ export function registerIntegrationRoutes(api: Api, deps: AppDeps) {
         throw badRequest('Provide at least one setting to change');
       const before = await getSourceByKey(db, request.params.key);
       if (!before) throw notFound('Integration');
-      const updated = await updateSettings(db, request.params.key, request.body);
-      await recordAudit(db, actorOf(request), {
-        action: 'integration.updated',
-        outcome: 'success',
-        targetType: 'integration',
-        targetId: before.key,
-        details: { changes: request.body },
+      const updated = await withTransaction(db, async (client) => {
+        const row = await updateSettings(client, before.key, request.body);
+        await recordAudit(client, actorOf(request), {
+          action: 'integration.updated',
+          outcome: 'success',
+          targetType: 'integration',
+          targetId: before.key,
+          details: { changes: request.body },
+        });
+        return row;
       });
       return toDto(updated!);
     },

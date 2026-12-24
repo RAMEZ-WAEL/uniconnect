@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { type AuditActor, SYSTEM_ACTOR, recordAudit } from '../audit/audit.js';
-import { type Db, isUniqueViolation } from '../db/pool.js';
+import { type Db, isUniqueViolation, withTransaction } from '../db/pool.js';
 import type { AdapterFactory } from '../integrations/registry.js';
+import type { SourceAdapter } from '../integrations/types.js';
 import { conflict, notFound, unprocessable } from '../lib/errors.js';
 import { getSourceByKey, settingsOf } from '../modules/sources-repo.js';
 import { executeSyncRun } from './engine.js';
-import { createPgSyncStore } from './pg-store.js';
+import { DURATION_MS, createPgSyncStore } from './pg-store.js';
+import { holdRunLease, isAbandoned } from './run-lease.js';
 import type { SyncLogger } from './types.js';
 
 export interface StartRunInput {
@@ -54,12 +57,14 @@ export class SyncRunner {
       throw unprocessable('nothing_to_retry', 'There are no open failures to retry');
     }
 
-    let runId: string;
+    const runId = randomUUID();
+    const lease = await holdRunLease(this.db, runId);
     try {
-      const { rows } = await this.db.query<{ id: string }>(
-        `INSERT INTO sync_runs (source_system_id, status, trigger, scope_external_ids, parent_run_id, triggered_by)
-         VALUES ($1, 'queued', $2, $3, $4, $5) RETURNING id`,
+      await this.db.query(
+        `INSERT INTO sync_runs (id, source_system_id, status, trigger, scope_external_ids, parent_run_id, triggered_by)
+         VALUES ($1, $2, 'queued', $3, $4, $5, $6)`,
         [
+          runId,
           source.id,
           input.trigger,
           input.scopeExternalIds ?? null,
@@ -67,8 +72,8 @@ export class SyncRunner {
           input.actor.userId,
         ],
       );
-      runId = rows[0]!.id;
     } catch (error) {
+      await lease.release();
       if (isUniqueViolation(error, 'sync_runs_one_active_per_source')) {
         throw conflict(
           'sync_in_progress',
@@ -78,15 +83,22 @@ export class SyncRunner {
       throw error;
     }
 
-    await recordAudit(this.db, input.actor, {
-      action: input.trigger === 'retry' ? 'sync.retry_started' : 'sync.started',
-      outcome: 'success',
-      targetType: 'sync_run',
-      targetId: runId,
-      details: { source: source.key, scopeSize: input.scopeExternalIds?.length ?? null },
-    });
-
-    const adapter = this.adapterFor(source.key, settingsOf(source));
+    let adapter: SourceAdapter;
+    try {
+      adapter = this.adapterFor(source.key, settingsOf(source));
+      await recordAudit(this.db, input.actor, {
+        action: input.trigger === 'retry' ? 'sync.retry_started' : 'sync.started',
+        outcome: 'success',
+        targetType: 'sync_run',
+        targetId: runId,
+        details: { source: source.key, scopeSize: input.scopeExternalIds?.length ?? null },
+      });
+    } catch (error) {
+      // Nothing will execute this run, and as long as it counts as active no other can start.
+      await lease.release();
+      await this.recoverInterrupted('The run could not be started');
+      throw error;
+    }
     const execution = executeSyncRun({
       ctx: { runId, sourceId: source.id, entityType: source.entity_type },
       scopeExternalIds: input.scopeExternalIds ?? null,
@@ -104,7 +116,10 @@ export class SyncRunner {
         }),
       )
       .catch((error) => this.log.error({ runId, err: error }, 'sync run crashed'))
-      .finally(() => this.active.delete(runId));
+      .finally(async () => {
+        await lease.release();
+        this.active.delete(runId);
+      });
     this.active.set(runId, execution);
     return { id: runId, sourceKey: source.key, status: 'queued' };
   }
@@ -114,15 +129,30 @@ export class SyncRunner {
     while (this.active.size > 0) await Promise.allSettled([...this.active.values()]);
   }
 
-  /** Marks runs that were active when the process last stopped as failed, so they can be re-run. */
-  async recoverInterrupted(): Promise<number> {
-    const result = await this.db.query(
-      `UPDATE sync_runs
-          SET status = 'failed', finished_at = now(), started_at = COALESCE(started_at, now()),
-              duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int,
-              error_summary = 'Interrupted: the API stopped before this run finished'
-        WHERE status IN ('queued', 'running')`,
+  /**
+   * Marks active runs that no process is executing any more as failed, so the source can be
+   * synchronised again. Runs of another live API process are recognised by their lease and left alone.
+   */
+  async recoverInterrupted(
+    reason = 'Interrupted: the API stopped before this run finished',
+  ): Promise<number> {
+    const { rows } = await this.db.query<{ id: string }>(
+      `SELECT id FROM sync_runs WHERE status IN ('queued', 'running')`,
     );
-    return result.rowCount ?? 0;
+    let recovered = 0;
+    for (const { id } of rows) {
+      recovered += await withTransaction(this.db, async (client) => {
+        if (!(await isAbandoned(client, id))) return 0;
+        const result = await client.query(
+          `UPDATE sync_runs
+              SET status = 'failed', finished_at = now(), started_at = COALESCE(started_at, now()),
+                  duration_ms = ${DURATION_MS}, error_summary = $2
+            WHERE id = $1 AND status IN ('queued', 'running')`,
+          [id, reason],
+        );
+        return result.rowCount ?? 0;
+      });
+    }
+    return recovered;
   }
 }

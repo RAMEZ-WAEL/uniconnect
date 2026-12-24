@@ -30,7 +30,7 @@ export interface AppConfig {
   databaseUrl: string;
   sources: Record<'sis' | 'hr', { baseUrl: string; apiKey: string }>;
   healthCheckIntervalMs: number;
-  /** Trust X-Forwarded-* headers. Enable only behind a reverse proxy you control. */
+  /** True when exactly one reverse proxy, which you control, is in front of the API. */
   trustProxy: boolean;
   loginRateLimit: { max: number; windowMs: number };
 }

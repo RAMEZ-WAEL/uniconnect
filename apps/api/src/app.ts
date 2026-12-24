@@ -18,11 +18,12 @@ import {
   serializerCompiler,
   validatorCompiler,
 } from 'fastify-type-provider-zod';
-import { SESSION_COOKIE, resolveSession } from './auth/sessions.js';
+import { SESSION_COOKIE, resolveSession, sessionCookie } from './auth/sessions.js';
 import type { AppConfig } from './config.js';
 import type { Db } from './db/pool.js';
 import type { AdapterFactory } from './integrations/registry.js';
 import { AppError } from './lib/errors.js';
+import { findNotStorable } from './lib/text.js';
 import { registerAuthRoutes } from './modules/auth-routes.js';
 import { registerDashboardRoutes } from './modules/dashboard-routes.js';
 import { registerFailureRoutes } from './modules/failures-routes.js';
@@ -73,7 +74,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
         ? incoming
         : randomUUID();
     },
-    trustProxy: config.trustProxy,
+    // Only the entry the proxy itself added to X-Forwarded-For is trusted. Trusting all of them
+    // would let a client choose its own address and escape the login limit.
+    trustProxy: config.trustProxy && ((_address: string, hop: number) => hop === 0),
     bodyLimit: 64 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
 
@@ -133,7 +136,26 @@ export async function buildApp(deps: AppDeps): Promise<App> {
       }
     }
     const token = request.cookies[SESSION_COOKIE];
-    if (token) request.user = await resolveSession(db, token, config.sessionTtlMs);
+    if (!token) return;
+    const session = await resolveSession(db, token, config.sessionTtlMs);
+    if (!session) return;
+    request.user = session.user;
+    if (session.renewedUntil)
+      reply.setCookie(SESSION_COOKIE, token, {
+        ...sessionCookie(config.cookieSecure),
+        expires: session.renewedUntil,
+      });
+  });
+
+  app.addHook('preValidation', async (request) => {
+    const path = findNotStorable({ query: request.query, body: request.body });
+    if (path)
+      throw new AppError(400, 'validation_error', 'Request validation failed', [
+        {
+          path: path.replace(/^(query|body)\./, ''),
+          message: 'Contains characters that are not allowed',
+        },
+      ]);
   });
 
   app.addHook('onSend', async (request, reply, payload) => {

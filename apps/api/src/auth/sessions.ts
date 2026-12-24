@@ -4,6 +4,10 @@ import type { AuthUser, Permission } from './permissions.js';
 
 export const SESSION_COOKIE = 'uc_session';
 
+/** Attributes of the session cookie, the same whether it is set, renewed or cleared. */
+export const sessionCookie = (secure: boolean) =>
+  ({ httpOnly: true, sameSite: 'lax', secure, path: '/' }) as const;
+
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export async function createSession(
@@ -32,13 +36,14 @@ interface SessionRow {
 
 /**
  * Resolves a session token to an active user. Expired sessions and deactivated users resolve to
- * null. Sliding expiry: activity extends the session, at most once per minute.
+ * null. Sliding expiry: activity extends the session, at most once per minute; `renewedUntil` is
+ * then set and the browser's cookie must be extended to match.
  */
 export async function resolveSession(
   db: Queryable,
   token: string,
   ttlMs: number,
-): Promise<AuthUser | null> {
+): Promise<{ user: AuthUser; renewedUntil: Date | null } | null> {
   if (!token || token.length > 200) return null;
   const tokenHash = hashToken(token);
   const { rows } = await db.query<SessionRow>(
@@ -54,19 +59,22 @@ export async function resolveSession(
   );
   const row = rows[0];
   if (!row) return null;
+  let renewedUntil: Date | null = null;
   if (Date.now() - row.last_seen_at.getTime() > 60_000) {
+    renewedUntil = new Date(Date.now() + ttlMs);
     await db.query(
       `UPDATE sessions SET last_seen_at = now(), expires_at = $2 WHERE token_hash = $1`,
-      [tokenHash, new Date(Date.now() + ttlMs)],
+      [tokenHash, renewedUntil],
     );
   }
-  return {
+  const user: AuthUser = {
     id: row.user_id,
     email: row.email,
     displayName: row.display_name,
     role: row.role,
     permissions: row.permissions,
   };
+  return { user, renewedUntil };
 }
 
 export async function deleteSession(db: Queryable, token: string): Promise<void> {

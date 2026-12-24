@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Api, AppDeps } from '../app.js';
 import { recordAudit } from '../audit/audit.js';
 import { getDummyHash, verifyPassword } from '../auth/password.js';
-import { SESSION_COOKIE, createSession, deleteSession } from '../auth/sessions.js';
+import { SESSION_COOKIE, createSession, deleteSession, sessionCookie } from '../auth/sessions.js';
 import { actorOf } from '../http/auth-hooks.js';
 import { errors } from '../http/schemas.js';
 import { AppError, unauthorized } from '../lib/errors.js';
@@ -81,10 +81,7 @@ export function registerAuthRoutes(api: Api, { db, config }: AppDeps) {
         { action: 'auth.login', outcome: 'success' },
       );
       reply.setCookie(SESSION_COOKIE, session.token, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: config.cookieSecure,
-        path: '/',
+        ...sessionCookie(config.cookieSecure),
         expires: session.expiresAt,
       });
       const { rows: perms } = await db.query<{ role: string; permissions: string[] }>(
@@ -111,12 +108,7 @@ export function registerAuthRoutes(api: Api, { db, config }: AppDeps) {
       if (token) await deleteSession(db, token);
       if (request.user)
         await recordAudit(db, actorOf(request), { action: 'auth.logout', outcome: 'success' });
-      reply.clearCookie(SESSION_COOKIE, {
-        path: '/',
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: config.cookieSecure,
-      });
+      reply.clearCookie(SESSION_COOKIE, sessionCookie(config.cookieSecure));
       return reply.code(204).send(null);
     },
   );

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Api, AppDeps } from '../app.js';
 import { recordAudit } from '../audit/audit.js';
+import { withTransaction } from '../db/pool.js';
 import { actorOf, requirePermission } from '../http/auth-hooks.js';
 import { errors, iso, uuidParam } from '../http/schemas.js';
 import { conflict, notFound } from '../lib/errors.js';
@@ -179,23 +180,25 @@ export function registerFailureRoutes(api: Api, { db }: AppDeps) {
     },
     async (request) => {
       const failure = await load(request.params.id);
-      if (failure.status !== 'open')
-        throw conflict('failure_not_open', 'Only open failures can be dismissed');
-      await db.query(
-        `UPDATE sync_failures SET status = 'dismissed', resolved_at = now(), dismissed_by = $2, dismiss_reason = $3
-          WHERE id = $1 AND status = 'open'`,
-        [failure.id, request.user!.id, request.body.reason],
-      );
-      await recordAudit(db, actorOf(request), {
-        action: 'failure.dismissed',
-        outcome: 'success',
-        targetType: 'sync_failure',
-        targetId: failure.id,
-        details: {
-          source: failure.source_key,
-          externalId: failure.external_id,
-          reason: request.body.reason,
-        },
+      await withTransaction(db, async (client) => {
+        const dismissed = await client.query(
+          `UPDATE sync_failures SET status = 'dismissed', resolved_at = now(), dismissed_by = $2, dismiss_reason = $3
+            WHERE id = $1 AND status = 'open'`,
+          [failure.id, request.user!.id, request.body.reason],
+        );
+        if (!dismissed.rowCount)
+          throw conflict('failure_not_open', 'Only open failures can be dismissed');
+        await recordAudit(client, actorOf(request), {
+          action: 'failure.dismissed',
+          outcome: 'success',
+          targetType: 'sync_failure',
+          targetId: failure.id,
+          details: {
+            source: failure.source_key,
+            externalId: failure.external_id,
+            reason: request.body.reason,
+          },
+        });
       });
       return toDto(await load(failure.id));
     },

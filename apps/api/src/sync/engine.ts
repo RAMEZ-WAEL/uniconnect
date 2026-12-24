@@ -1,5 +1,10 @@
-import { SourceError } from '../integrations/http-client.js';
-import type { FetchStats, Normalizer, SourceAdapter } from '../integrations/types.js';
+import { type Sleep, SourceError, backoffDelay, realSleep } from '../integrations/http-client.js';
+import type {
+  FetchStats,
+  NormalizeResult,
+  Normalizer,
+  SourceAdapter,
+} from '../integrations/types.js';
 import { contentHash } from '../lib/content-hash.js';
 import {
   type Counters,
@@ -18,6 +23,7 @@ export interface SyncRunInput {
   adapter: SourceAdapter;
   store: SyncStore;
   log: SyncLogger;
+  sleep?: Sleep;
 }
 
 export interface SyncRunResult {
@@ -28,6 +34,14 @@ export interface SyncRunResult {
 }
 
 const MAX_PAYLOAD_BYTES = 8_000;
+const FINISH_ATTEMPTS = 8;
+
+type ValidRecord = Extract<NormalizeResult, { kind: 'ok' }>;
+interface ConflictedRecord {
+  raw: unknown;
+  result: ValidRecord;
+  error: RecordConflictError;
+}
 
 /** Keeps failed payloads small enough to store and display. */
 function boundedPayload(raw: unknown): unknown {
@@ -45,7 +59,7 @@ function boundedPayload(raw: unknown): unknown {
 /** Messages that are safe to persist and show. Unknown errors are not echoed verbatim. */
 function describeFetchError(error: unknown): string {
   if (error instanceof SourceError) return error.message;
-  if (error instanceof Error && /unexpected .*format|did not terminate/.test(error.message))
+  if (error instanceof Error && /^(SIS|HR) (returned|pagination)/.test(error.message))
     return error.message;
   return 'Unexpected error while reading from the source system';
 }
@@ -53,15 +67,26 @@ function describeFetchError(error: unknown): string {
 /**
  * Executes one synchronisation run. Decides the outcome of every record, keeps counters,
  * persists progress after each page and reports partial failure honestly.
- * The engine never throws: every failure ends in a finished run with a status and summary.
+ * It throws only when the result cannot be stored at all, after several attempts.
  */
 export async function executeSyncRun(input: SyncRunInput): Promise<SyncRunResult> {
-  const { ctx, adapter, store, log, scopeExternalIds } = input;
+  const { ctx, adapter, store, log, scopeExternalIds, sleep = realSleep } = input;
   const counters = emptyCounters();
   const stats: FetchStats = { requests: 0, retries: 0 };
   const seen = new Set<string>();
+  let conflicts: ConflictedRecord[] = [];
   let fetchError: string | null = null;
   let fetchCompleted = false;
+
+  const applyValid = async (record: ValidRecord) => {
+    const outcome = await store.applyValid(
+      ctx,
+      record.externalId,
+      record.record,
+      contentHash(stripVolatile(record.record)),
+    );
+    counters[outcome] += 1;
+  };
 
   const processRecord = async (normalize: Normalizer, raw: unknown) => {
     counters.fetched += 1;
@@ -96,15 +121,34 @@ export async function executeSyncRun(input: SyncRunInput): Promise<SyncRunResult
       return;
     }
     try {
-      const outcome = await store.applyValid(
-        ctx,
-        result.externalId,
-        result.record,
-        contentHash(stripVolatile(result.record)),
-      );
-      counters[outcome] += 1;
+      await applyValid(result);
     } catch (error) {
       if (!(error instanceof RecordConflictError)) throw error;
+      conflicts.push({ raw, result, error });
+    }
+  };
+
+  /**
+   * A number can move from one person to another within a single feed. Whether the new owner comes
+   * before or after the old one is chance, so conflicts are tried again once everything else is
+   * applied, for as long as that settles at least one of them. What remains is a real conflict.
+   */
+  const settleConflicts = async () => {
+    let before: number;
+    do {
+      before = conflicts.length;
+      const remaining: ConflictedRecord[] = [];
+      for (const conflict of conflicts) {
+        try {
+          await applyValid(conflict.result);
+        } catch (error) {
+          if (!(error instanceof RecordConflictError)) throw error;
+          remaining.push({ ...conflict, error });
+        }
+      }
+      conflicts = remaining;
+    } while (conflicts.length > 0 && conflicts.length < before);
+    for (const { raw, result, error } of conflicts) {
       counters.failed += 1;
       await store.applyFailure(ctx, {
         externalId: result.externalId,
@@ -160,6 +204,12 @@ export async function executeSyncRun(input: SyncRunInput): Promise<SyncRunResult
     fetchError = describeFetchError(error);
     log.warn({ runId: ctx.runId, err: error }, 'sync run stopped early');
   }
+  try {
+    await settleConflicts();
+  } catch (error) {
+    fetchError ??= describeFetchError(error);
+    log.warn({ runId: ctx.runId, err: error }, 'conflicts could not be settled');
+  }
 
   let status: RunStatus;
   let errorSummary: string | null = null;
@@ -176,11 +226,17 @@ export async function executeSyncRun(input: SyncRunInput): Promise<SyncRunResult
     status = 'succeeded';
   }
 
-  try {
-    await store.finishRun(ctx, { status, counters, stats, errorSummary, fetchCompleted });
-  } catch (error) {
-    log.error({ runId: ctx.runId, err: error }, 'could not persist sync run result');
-    throw error;
+  // Until this is stored the run counts as active and blocks the next one, so a short database
+  // outage must not be the end of it.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await store.finishRun(ctx, { status, counters, stats, errorSummary, fetchCompleted });
+      break;
+    } catch (error) {
+      log.error({ runId: ctx.runId, attempt, err: error }, 'could not store the sync run result');
+      if (attempt === FINISH_ATTEMPTS) throw error;
+      await sleep(backoffDelay(attempt, { maxRetries: FINISH_ATTEMPTS, baseDelayMs: 500 }));
+    }
   }
   log.info(
     { runId: ctx.runId, status, ...counters, requests: stats.requests, retries: stats.retries },

@@ -1,4 +1,5 @@
 import type { Queryable } from '../db/pool.js';
+import { toJsonb } from '../lib/text.js';
 
 export interface AuditActor {
   userId: string | null;
@@ -43,7 +44,7 @@ export async function recordAudit(
       entry.outcome,
       actor.ip ?? null,
       actor.requestId ?? null,
-      JSON.stringify(redact(entry.details ?? {})),
+      toJsonb(redact(entry.details ?? {})),
     ],
   );
 }

@@ -8,12 +8,12 @@ import type {
   Normalizer,
   SourceAdapter,
 } from './types.js';
-import { externalIdOf, invalid, isCalendarDate, issuesFrom } from './validation.js';
+import { externalIdOf, invalid, isCalendarDate, issuesFrom, sourceText } from './validation.js';
 
 const STATUS_MAP = { A: 'active', L: 'on_leave', T: 'terminated' } as const;
 const CATEGORY_MAP = { ACADEMIC: 'academic', PROFESSIONAL: 'professional' } as const;
 
-const name = z.string().trim().min(1, 'Required').max(100);
+const name = sourceText(100);
 
 const hrEmployeeSchema = z.object({
   employeeId: z.string().regex(/^E-\d{1,8}$/, 'Expected an id like E-4001'),
@@ -26,8 +26,8 @@ const hrEmployeeSchema = z.object({
     .trim()
     .toLowerCase()
     .pipe(z.email({ error: 'Invalid email address' })),
-  department: z.string().trim().min(1),
-  jobTitle: z.string().trim().min(1).max(150),
+  department: sourceText(50),
+  jobTitle: sourceText(150),
   staffCategory: z.enum(['ACADEMIC', 'PROFESSIONAL'], { error: 'Unknown staff category' }),
   employmentStatus: z.enum(['A', 'L', 'T'], { error: 'Unknown employment status code' }),
   startDate: z.string().refine(isCalendarDate, 'Start date must be a real date (YYYY-MM-DD)'),
@@ -91,7 +91,7 @@ export function createHrNormalizer(departments: Map<string, string>): Normalizer
 
 const pageSchema = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const departmentsSchema = z.object({
-  items: z.array(z.object({ code: z.string().min(1), name: z.string().min(1) })),
+  items: z.array(z.object({ code: sourceText(50), name: sourceText(200) })),
 });
 
 export function createHrAdapter(
@@ -147,15 +147,18 @@ export function createHrAdapter(
 
     async *fetchPages(stats: FetchStats) {
       let cursor: string | null = null;
-      for (let guard = 0; guard < 10_000; guard += 1) {
+      const used = new Set<string>();
+      for (;;) {
         const query = `limit=${Math.min(settings.pageSize, 100)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
         const body = pageSchema.safeParse(await get(`/v2/employees?${query}`, stats));
         if (!body.success) throw new Error('HR returned an unexpected page format');
         yield body.data.items;
-        if (!body.data.nextCursor || body.data.nextCursor === cursor) return;
         cursor = body.data.nextCursor;
+        if (!cursor) return;
+        // A cursor that comes back would repeat the same pages for ever.
+        if (used.has(cursor)) throw new Error('HR pagination did not terminate');
+        used.add(cursor);
       }
-      throw new Error('HR pagination did not terminate');
     },
 
     async fetchOne(externalId: string, stats: FetchStats) {

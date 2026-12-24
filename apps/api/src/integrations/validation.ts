@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { isStorable } from '../lib/text.js';
 import type { NormalizeResult, ValidationIssue } from './types.js';
 
 export function issuesFrom(error: z.ZodError): ValidationIssue[] {
@@ -22,6 +23,15 @@ export function invalid(
     issues,
   };
 }
+
+/** Required text from a source system, refused when it holds characters no database column can store. */
+export const sourceText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1, 'Required')
+    .max(max)
+    .refine(isStorable, 'Contains characters that cannot be stored');
 
 /** True for a real calendar date in YYYY-MM-DD form (rejects 2019-13-45, 2023-02-30). */
 export function isCalendarDate(value: string): boolean {

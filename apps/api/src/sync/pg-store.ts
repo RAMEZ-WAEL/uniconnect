@@ -1,5 +1,6 @@
 import { type Db, type DbClient, isUniqueViolation, withTransaction } from '../db/pool.js';
 import type { NormalizedStaff, NormalizedStudent } from '../integrations/types.js';
+import { storable, toJsonb } from '../lib/text.js';
 import {
   type ApplyOutcome,
   type Counters,
@@ -8,6 +9,9 @@ import {
   type RunContext,
   type SyncStore,
 } from './types.js';
+
+/** Milliseconds since the run started, capped: after 25 days they no longer fit the integer column. */
+export const DURATION_MS = `LEAST(EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000, 2147483647)::int`;
 
 async function resolveOpenFailure(client: DbClient, ctx: RunContext, externalId: string) {
   await client.query(
@@ -35,12 +39,12 @@ async function insertItem(
      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [
       ctx.runId,
-      item.externalId,
+      storable(item.externalId),
       item.outcome,
       item.recordId ?? null,
       item.reasonCode ?? null,
-      item.message ?? null,
-      item.details === undefined ? null : JSON.stringify(item.details),
+      item.message == null ? null : storable(item.message),
+      toJsonb(item.details),
     ],
   );
 }
@@ -182,6 +186,17 @@ export function createPgSyncStore(db: Db): SyncStore {
           details: f.details,
         });
         if (!f.externalId) return; // cannot track a failure for a record without an identifier
+        // An administrator has already decided about exactly this record. Only a different error or
+        // different data is news. (A record that could not be fetched has no data to compare.)
+        const known = await client.query(
+          `UPDATE sync_failures SET last_run_id = $5, last_seen_at = now(), attempts = attempts + 1
+            WHERE id = (SELECT id FROM sync_failures
+                         WHERE source_system_id = $1 AND external_id = $2
+                         ORDER BY first_seen_at DESC, id LIMIT 1)
+              AND status = 'dismissed' AND error_code = $3 AND payload = $4::jsonb`,
+          [ctx.sourceId, storable(f.externalId), f.code, toJsonb(f.payload), ctx.runId],
+        );
+        if (known.rowCount) return;
         await client.query(
           `INSERT INTO sync_failures (source_system_id, external_id, category, error_code, message, details, payload,
                                       first_run_id, last_run_id)
@@ -192,12 +207,12 @@ export function createPgSyncStore(db: Db): SyncStore {
              last_run_id = EXCLUDED.last_run_id, last_seen_at = now(), attempts = sync_failures.attempts + 1`,
           [
             ctx.sourceId,
-            f.externalId,
+            storable(f.externalId),
             f.category,
             f.code,
-            f.message,
-            f.details === undefined ? null : JSON.stringify(f.details),
-            f.payload === undefined ? null : JSON.stringify(f.payload),
+            storable(f.message),
+            toJsonb(f.details),
+            toJsonb(f.payload),
             ctx.runId,
           ],
         );
@@ -228,10 +243,10 @@ export function createPgSyncStore(db: Db): SyncStore {
         await client.query(
           `UPDATE sync_runs SET status = $2, finished_at = now(),
                   started_at = COALESCE(started_at, now()),
-                  duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int,
+                  duration_ms = ${DURATION_MS},
                   records_fetched = $3, created_count = $4, updated_count = $5, unchanged_count = $6,
                   skipped_count = $7, failed_count = $8, fetch_requests = $9, fetch_retries = $10, error_summary = $11
-            WHERE id = $1`,
+            WHERE id = $1 AND status IN ('queued', 'running')`,
           [
             ctx.runId,
             status,

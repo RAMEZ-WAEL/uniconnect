@@ -148,19 +148,24 @@ export function registerUserRoutes(api: Api, { db }: AppDeps) {
     async (request, reply) => {
       const b = request.body;
       try {
-        const { rows } = await db.query<{ id: string }>(
-          `INSERT INTO users (email, display_name, password_hash, role_id)
-           VALUES ($1, $2, $3, (SELECT id FROM roles WHERE name = $4)) RETURNING id`,
-          [b.email, b.displayName, await hashPassword(b.password), b.role],
-        );
-        const created = (await db.query<UserRow>(`${SELECT_USER} WHERE u.id = $1`, [rows[0]!.id]))
-          .rows[0]!;
-        await recordAudit(db, actorOf(request), {
-          action: 'user.created',
-          outcome: 'success',
-          targetType: 'user',
-          targetId: created.id,
-          details: { email: created.email, role: created.role },
+        const passwordHash = await hashPassword(b.password);
+        const created = await withTransaction(db, async (client) => {
+          const { rows } = await client.query<{ id: string }>(
+            `INSERT INTO users (email, display_name, password_hash, role_id)
+             VALUES ($1, $2, $3, (SELECT id FROM roles WHERE name = $4)) RETURNING id`,
+            [b.email, b.displayName, passwordHash, b.role],
+          );
+          const user = (
+            await client.query<UserRow>(`${SELECT_USER} WHERE u.id = $1`, [rows[0]!.id])
+          ).rows[0]!;
+          await recordAudit(client, actorOf(request), {
+            action: 'user.created',
+            outcome: 'success',
+            targetType: 'user',
+            targetId: user.id,
+            details: { email: user.email, role: user.role },
+          });
+          return user;
         });
         return reply.code(201).send(toUser(created));
       } catch (error) {
@@ -189,7 +194,7 @@ export function registerUserRoutes(api: Api, { db }: AppDeps) {
             password: password.optional(),
           })
           .strict(),
-        response: { 200: userDto, ...errors(400, 401, 403, 404) },
+        response: { 200: userDto, ...errors(400, 401, 403, 404, 409) },
       },
     },
     async (request) => {
@@ -199,43 +204,52 @@ export function registerUserRoutes(api: Api, { db }: AppDeps) {
       if (self && (b.isActive === false || (b.role && b.role !== 'admin'))) {
         throw badRequest('You cannot deactivate yourself or remove your own admin role');
       }
+      const removesAdmin = b.isActive === false || (b.role !== undefined && b.role !== 'admin');
+      const passwordHash = b.password ? await hashPassword(b.password) : null;
       const updated = await withTransaction(db, async (client) => {
+        // Two administrators can demote each other at the same moment. Both requests lock all
+        // administrators in the same order, so the second one counts what the first one left.
+        const admins = removesAdmin
+          ? (
+              await client.query(
+                `SELECT id FROM users WHERE is_active AND role_id = (SELECT id FROM roles WHERE name = 'admin')
+                  ORDER BY id FOR UPDATE`,
+              )
+            ).rows
+          : [];
         const existing = (
           await client.query<UserRow>(`${SELECT_USER} WHERE u.id = $1 FOR UPDATE OF u`, [
             request.params.id,
           ])
         ).rows[0];
         if (!existing) throw notFound('User');
+        if (existing.role === 'admin' && existing.is_active && removesAdmin && admins.length < 2)
+          throw conflict('last_admin', 'At least one active administrator must remain');
         await client.query(
           `UPDATE users SET display_name = COALESCE($2, display_name),
                   role_id = COALESCE((SELECT id FROM roles WHERE name = $3), role_id),
                   is_active = COALESCE($4, is_active),
                   password_hash = COALESCE($5, password_hash)
             WHERE id = $1`,
-          [
-            existing.id,
-            b.displayName ?? null,
-            b.role ?? null,
-            b.isActive ?? null,
-            b.password ? await hashPassword(b.password) : null,
-          ],
+          [existing.id, b.displayName ?? null, b.role ?? null, b.isActive ?? null, passwordHash],
         );
         if (b.isActive === false || b.password || (b.role && b.role !== existing.role))
           await deleteUserSessions(client, existing.id);
-        return (await client.query<UserRow>(`${SELECT_USER} WHERE u.id = $1`, [existing.id]))
+        const user = (await client.query<UserRow>(`${SELECT_USER} WHERE u.id = $1`, [existing.id]))
           .rows[0]!;
-      });
-      await recordAudit(db, actorOf(request), {
-        action: 'user.updated',
-        outcome: 'success',
-        targetType: 'user',
-        targetId: updated.id,
-        details: {
-          email: updated.email,
-          changed: Object.keys(b),
-          ...(b.role ? { role: b.role } : {}),
-          ...(b.isActive !== undefined ? { isActive: b.isActive } : {}),
-        },
+        await recordAudit(client, actorOf(request), {
+          action: 'user.updated',
+          outcome: 'success',
+          targetType: 'user',
+          targetId: user.id,
+          details: {
+            email: user.email,
+            changed: Object.keys(b),
+            ...(b.role ? { role: b.role } : {}),
+            ...(b.isActive !== undefined ? { isActive: b.isActive } : {}),
+          },
+        });
+        return user;
       });
       return toUser(updated);
     },
