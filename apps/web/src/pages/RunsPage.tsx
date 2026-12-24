@@ -2,8 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Page, SyncRun } from '../api/types';
 import { RunsTable } from '../components/RunsTable';
-import { EmptyState, ErrorState, Loading, PageHeader, Pagination, Select } from '../components/ui';
-import { useListParams } from '../lib/useListParams';
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  PageHeader,
+  Pagination,
+  RefreshError,
+  Select,
+} from '../components/ui';
+import { useListParams, usePageFallback } from '../lib/useListParams';
 
 export function RunsPage() {
   const { values, page, set, setPage } = useListParams(['source', 'status'] as const);
@@ -16,6 +24,7 @@ export function RunsPage() {
         : false,
     placeholderData: (prev) => prev,
   });
+  usePageFallback(q.data?.pagination, page, setPage);
   return (
     <>
       <PageHeader title="Sync history" description="Every synchronisation run, newest first." />
@@ -45,7 +54,7 @@ export function RunsPage() {
       </div>
       {q.isPending ? (
         <Loading />
-      ) : q.isError ? (
+      ) : q.isLoadingError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : q.data.data.length === 0 ? (
         <EmptyState title="No runs match these filters">
@@ -53,6 +62,7 @@ export function RunsPage() {
         </EmptyState>
       ) : (
         <>
+          <RefreshError query={q} />
           <RunsTable runs={q.data.data} />
           <Pagination {...q.data.pagination} onPage={setPage} label="runs" />
         </>

@@ -14,35 +14,40 @@ import {
   Loading,
   Notice,
   PageHeader,
+  RefreshError,
   StatusBadge,
 } from '../components/ui';
 import { formatDateTime, formatDuration, number } from '../lib/format';
 
-type Settings = Integration['settings'] & { enabled: boolean };
+type NumberSetting = keyof Integration['settings'];
+/** Only what the person has changed. Numbers stay text while they are being typed. */
+type Draft = Partial<Record<NumberSetting, string>> & { enabled?: boolean };
 
 function SettingsForm({ integration, editable }: { integration: Integration; editable: boolean }) {
   const queryClient = useQueryClient();
-  const initial: Settings = { ...integration.settings, enabled: integration.enabled };
-  const [form, setForm] = useState<Settings>(initial);
+  const [draft, setDraft] = useState<Draft>({});
   const [notice, setNotice] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+
+  const { enabled, ...numbers } = draft;
+  const changes: Partial<Integration['settings']> & { enabled?: boolean } = {};
+  for (const [key, text] of Object.entries(numbers) as [NumberSetting, string][])
+    if (text === '' || Number(text) !== integration.settings[key]) changes[key] = Number(text);
+  if (enabled !== undefined && enabled !== integration.enabled) changes.enabled = enabled;
+  const dirty = Object.keys(changes).length > 0;
+
   const save = useMutation({
     mutationFn: () =>
-      api<Integration>(`/integrations/${integration.key}`, { method: 'PATCH', body: form }),
+      api<Integration>(`/integrations/${integration.key}`, { method: 'PATCH', body: changes }),
     onSuccess: (data) => {
       queryClient.setQueryData(['integration', integration.key], data);
       void queryClient.invalidateQueries({ queryKey: ['integrations'] });
+      setDraft({});
       setNotice({ tone: 'good', text: 'Settings saved.' });
     },
     onError: (err) => setNotice({ tone: 'bad', text: errorMessage(err) }),
   });
-  const num = (
-    key: keyof Integration['settings'],
-    label: string,
-    min: number,
-    max: number,
-    hint: string,
-  ) => (
+
+  const num = (key: NumberSetting, label: string, min: number, max: number, hint: string) => (
     <div className="field">
       <label htmlFor={`f-${key}`}>{label}</label>
       <input
@@ -52,8 +57,8 @@ function SettingsForm({ integration, editable }: { integration: Integration; edi
         max={max}
         required
         disabled={!editable}
-        value={form[key]}
-        onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })}
+        value={draft[key] ?? integration.settings[key]}
+        onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
         aria-describedby={`h-${key}`}
       />
       <small id={`h-${key}`} className="muted">
@@ -61,6 +66,7 @@ function SettingsForm({ integration, editable }: { integration: Integration; edi
       </small>
     </div>
   );
+
   return (
     <form
       className="settings-form"
@@ -91,9 +97,9 @@ function SettingsForm({ integration, editable }: { integration: Integration; edi
         <input
           id="f-enabled"
           type="checkbox"
-          checked={form.enabled}
+          checked={draft.enabled ?? integration.enabled}
           disabled={!editable}
-          onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
+          onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
         />
         <label htmlFor="f-enabled">
           Integration enabled (disabled integrations cannot be synchronised)
@@ -104,7 +110,7 @@ function SettingsForm({ integration, editable }: { integration: Integration; edi
           <Button type="submit" variant="primary" busy={save.isPending} disabled={!dirty}>
             Save settings
           </Button>
-          <Button onClick={() => setForm(initial)} disabled={!dirty || save.isPending}>
+          <Button onClick={() => setDraft({})} disabled={!dirty || save.isPending}>
             Reset
           </Button>
         </div>
@@ -117,6 +123,10 @@ function SettingsForm({ integration, editable }: { integration: Integration; edi
 
 export function IntegrationDetailPage() {
   const { key = '' } = useParams();
+  return <IntegrationDetail key={key} integrationKey={key} />;
+}
+
+function IntegrationDetail({ integrationKey: key }: { integrationKey: string }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -133,7 +143,13 @@ export function IntegrationDetailPage() {
   const runs = useQuery({
     queryKey: ['runs', { source: key, page: 1 }],
     queryFn: () => api<Page<SyncRun>>('/sync-runs', { query: { source: key, pageSize: 10 } }),
-    refetchInterval: integration.data?.activeRunId ? 1500 : false,
+    // The integration can report "finished" just after this list was read, so the list also keeps
+    // itself up to date for as long as it shows an unfinished run.
+    refetchInterval: (query) =>
+      integration.data?.activeRunId ||
+      query.state.data?.data.some((r) => r.status === 'running' || r.status === 'queued')
+        ? 1500
+        : false,
   });
 
   const startSync = useMutation({
@@ -161,7 +177,7 @@ export function IntegrationDetailPage() {
   });
 
   if (integration.isPending) return <Loading />;
-  if (integration.isError)
+  if (integration.isLoadingError)
     return <ErrorState error={integration.error} onRetry={() => integration.refetch()} />;
   const i = integration.data;
 
@@ -204,6 +220,7 @@ export function IntegrationDetailPage() {
           {notice.text}
         </Notice>
       ) : null}
+      <RefreshError query={integration} />
       {i.activeRunId ? (
         <Notice tone="info">
           A synchronisation is in progress.{' '}
@@ -238,7 +255,7 @@ export function IntegrationDetailPage() {
         </section>
         <section className="panel" aria-labelledby="settings-h">
           <h2 id="settings-h">Integration settings</h2>
-          <SettingsForm key={i.updatedAt} integration={i} editable={can('integrations:manage')} />
+          <SettingsForm integration={i} editable={can('integrations:manage')} />
         </section>
       </div>
 
@@ -249,8 +266,8 @@ export function IntegrationDetailPage() {
         </div>
         {runs.isPending ? (
           <Loading />
-        ) : runs.isError ? (
-          <ErrorState error={runs.error} />
+        ) : runs.isLoadingError ? (
+          <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
         ) : runs.data.data.length ? (
           <RunsTable runs={runs.data.data} showSource={false} />
         ) : (

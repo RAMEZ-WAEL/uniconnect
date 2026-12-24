@@ -10,6 +10,7 @@ import {
   Loading,
   Notice,
   PageHeader,
+  RefreshError,
   Pagination,
   StatusBadge,
 } from '../components/ui';
@@ -117,6 +118,7 @@ export function UsersPage() {
   const users = useQuery({
     queryKey: ['users', page],
     queryFn: () => api<Page<User>>('/users', { query: { page, pageSize: 25 } }),
+    placeholderData: (prev) => prev, // keeps the page, and a half-filled form on it, while paging
   });
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<{ data: Role[] }>('/roles') });
   const update = useMutation({
@@ -135,8 +137,10 @@ export function UsersPage() {
   });
 
   if (users.isPending || roles.isPending) return <Loading />;
-  if (users.isError) return <ErrorState error={users.error} onRetry={() => users.refetch()} />;
-  if (roles.isError) return <ErrorState error={roles.error} onRetry={() => roles.refetch()} />;
+  if (users.isLoadingError)
+    return <ErrorState error={users.error} onRetry={() => users.refetch()} />;
+  if (roles.isLoadingError)
+    return <ErrorState error={roles.error} onRetry={() => roles.refetch()} />;
 
   return (
     <>
@@ -144,6 +148,7 @@ export function UsersPage() {
         title="Users & roles"
         description="Accounts and what each role is allowed to do. Permissions are enforced by the API."
       />
+      <RefreshError query={users} />
       {notice ? (
         <Notice tone={notice.tone} onClose={() => setNotice(null)}>
           {notice.text}
@@ -151,7 +156,7 @@ export function UsersPage() {
       ) : null}
       <section className="panel" aria-labelledby="users-h">
         <h2 id="users-h">Users</h2>
-        <div className="table-wrap">
+        <div className="table-wrap stack">
           <table>
             <thead>
               <tr>
@@ -170,12 +175,12 @@ export function UsersPage() {
                 const self = u.id === me?.id;
                 return (
                   <tr key={u.id}>
-                    <td>
+                    <td data-label="Name">
                       {u.displayName}
                       {self ? <span className="muted small"> (you)</span> : null}
                     </td>
-                    <td>{u.email}</td>
-                    <td>
+                    <td data-label="Email">{u.email}</td>
+                    <td data-label="Role">
                       <label className="sr-only" htmlFor={`role-${u.id}`}>
                         Role for {u.email}
                       </label>
@@ -198,14 +203,14 @@ export function UsersPage() {
                         ))}
                       </select>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <StatusBadge
                         value={u.isActive ? 'active' : 'dismissed'}
                         label={u.isActive ? 'Active' : 'Deactivated'}
                       />
                     </td>
-                    <td>{formatDateTime(u.lastLoginAt)}</td>
-                    <td>
+                    <td data-label="Last sign-in">{formatDateTime(u.lastLoginAt)}</td>
+                    <td data-label="Actions">
                       {self ? null : (
                         <Button
                           variant={u.isActive ? 'danger' : 'secondary'}
@@ -244,7 +249,9 @@ export function UsersPage() {
             <article key={r.name} className="card">
               <header className="card-header">
                 <h3>{humanize(r.name)}</h3>
-                <span className="muted small">{r.userCount} user(s)</span>
+                <span className="muted small">
+                  {r.userCount} {r.userCount === 1 ? 'user' : 'users'}
+                </span>
               </header>
               <p className="muted">{r.description}</p>
               <ul className="perm-list">

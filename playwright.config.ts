@@ -26,7 +26,16 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // The workflows start from an empty system; the other tests use what they leave behind.
+    { name: 'workflows', testMatch: 'workflows.spec.ts', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      testIgnore: 'workflows.spec.ts',
+      dependencies: ['workflows'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
   webServer: [
     {
       command: 'npx tsx apps/simulators/src/main.ts sis',

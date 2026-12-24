@@ -3,9 +3,11 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import { errorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Button, Notice } from '../components/ui';
+import { useTitle } from '../lib/useTitle';
 
 export function LoginPage() {
   const { user, login } = useAuth();
+  useTitle('Sign in');
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');

@@ -1,7 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './auth/AuthContext';
 import { Layout } from './components/Layout';
-import { EmptyState, Loading } from './components/ui';
+import { ErrorState, Loading, PageHeader } from './components/ui';
 import { AuditPage } from './pages/AuditPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FailuresPage } from './pages/FailuresPage';
@@ -16,9 +16,11 @@ import { SystemPage } from './pages/SystemPage';
 import { UsersPage } from './pages/UsersPage';
 
 function RequireAuth() {
-  const { user, loading } = useAuth();
+  const { user, loading, error, retry } = useAuth();
   const location = useLocation();
   if (loading) return <Loading label="Checking your session…" />;
+  // Not being able to ask is different from being signed out: stay on the page and offer a retry.
+  if (error) return <ErrorState error={error} onRetry={retry} />;
   if (!user)
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return <Outlet />;
@@ -29,10 +31,10 @@ function RequirePermission({ permission }: { permission: string }) {
   const { can } = useAuth();
   if (!can(permission)) {
     return (
-      <EmptyState title="You do not have access to this page">
-        Your role does not include the “{permission}” permission. Ask an administrator if you need
-        it.
-      </EmptyState>
+      <PageHeader
+        title="You do not have access to this page"
+        description={`Your role does not include the “${permission}” permission. Ask an administrator if you need it.`}
+      />
     );
   }
   return <Outlet />;
@@ -74,9 +76,10 @@ export function App() {
           <Route
             path="*"
             element={
-              <EmptyState title="Page not found">
-                Check the address or use the navigation.
-              </EmptyState>
+              <PageHeader
+                title="Page not found"
+                description="Check the address or use the navigation."
+              />
             }
           />
         </Route>

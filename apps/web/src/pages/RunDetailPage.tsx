@@ -14,17 +14,23 @@ import {
   Notice,
   PageHeader,
   Pagination,
+  RefreshError,
   RunLink,
   Select,
   StatusBadge,
 } from '../components/ui';
 import { formatDateTime, formatDuration, humanize, number } from '../lib/format';
-import { useListParams } from '../lib/useListParams';
+import { useListParams, usePageFallback } from '../lib/useListParams';
 
 const ACTIVE = new Set(['queued', 'running']);
 
+/** A retry leads from one run to the next. Each run starts with a page of its own. */
 export function RunDetailPage() {
   const { id = '' } = useParams();
+  return <RunDetail key={id} id={id} />;
+}
+
+function RunDetail({ id }: { id: string }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -50,6 +56,7 @@ export function RunDetailPage() {
     placeholderData: (prev) => prev,
     enabled: !!run.data,
   });
+  usePageFallback(items.data?.pagination, page, setPage);
   const retry = useMutation({
     mutationFn: () => api<SyncRun>(`/sync-runs/${id}/retry-failures`, { method: 'POST' }),
     onSuccess: (next) => {
@@ -64,7 +71,7 @@ export function RunDetailPage() {
   });
 
   if (run.isPending) return <Loading />;
-  if (run.isError) return <ErrorState error={run.error} onRetry={() => run.refetch()} />;
+  if (run.isLoadingError) return <ErrorState error={run.error} onRetry={() => run.refetch()} />;
   const r = run.data;
   const counts: [string, number, string][] = [
     ['Fetched', r.counts.fetched, ''],
@@ -91,6 +98,7 @@ export function RunDetailPage() {
           ) : null
         }
       />
+      <RefreshError query={run} />
       {notice ? (
         <Notice tone="bad" onClose={() => setNotice(null)}>
           {notice}
@@ -177,13 +185,13 @@ export function RunDetailPage() {
         <p className="muted small">Unchanged records are counted above but not listed.</p>
         {items.isPending ? (
           <Loading />
-        ) : items.isError ? (
-          <ErrorState error={items.error} />
+        ) : items.isLoadingError ? (
+          <ErrorState error={items.error} onRetry={() => items.refetch()} />
         ) : items.data.data.length === 0 ? (
           <EmptyState title={active ? 'Waiting for results…' : 'No records with this outcome'} />
         ) : (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap stack">
               <table>
                 <thead>
                   <tr>
@@ -196,12 +204,14 @@ export function RunDetailPage() {
                 <tbody>
                   {items.data.data.map((it) => (
                     <tr key={it.id}>
-                      <td className="mono">{it.externalId}</td>
-                      <td>
+                      <td data-label="Source record" className="mono">
+                        {it.externalId}
+                      </td>
+                      <td data-label="Outcome">
                         <StatusBadge value={it.outcome} />
                       </td>
-                      <td>{it.reasonCode ? humanize(it.reasonCode) : '—'}</td>
-                      <td>
+                      <td data-label="Reason">{it.reasonCode ? humanize(it.reasonCode) : '—'}</td>
+                      <td data-label="Message">
                         {it.message ?? '—'}
                         {it.outcome === 'failed' ? (
                           <Link

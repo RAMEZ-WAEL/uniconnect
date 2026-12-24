@@ -2,6 +2,7 @@ import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef } f
 import { Link } from 'react-router';
 import { errorMessage } from '../api/client';
 import { humanize } from '../lib/format';
+import { useTitle } from '../lib/useTitle';
 
 export function PageHeader({
   title,
@@ -12,6 +13,7 @@ export function PageHeader({
   description?: ReactNode;
   actions?: ReactNode;
 }) {
+  useTitle(title);
   return (
     <header className="page-header">
       <div>
@@ -106,6 +108,21 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   );
 }
 
+/** Shown above data that is on screen but could not be refreshed. The data itself stays. */
+export function RefreshError({
+  query,
+}: {
+  query: { isRefetchError: boolean; error: unknown; refetch: () => unknown };
+}) {
+  if (!query.isRefetchError) return null;
+  return (
+    <div className="notice notice-bad" role="alert">
+      <span>Could not refresh, showing the last known data. {errorMessage(query.error)}</span>
+      <Button onClick={() => void query.refetch()}>Try again</Button>
+    </div>
+  );
+}
+
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="state state-empty">
@@ -188,7 +205,7 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onCancel();
+        if (!busy) onCancel(); // the request is on its way, closing would only hide its result
       }}
     >
       <form
@@ -278,6 +295,7 @@ export function SearchInput({
       <input
         id={id}
         type="search"
+        maxLength={100}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}

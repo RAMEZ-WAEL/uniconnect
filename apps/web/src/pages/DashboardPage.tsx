@@ -3,7 +3,14 @@ import { Link } from 'react-router';
 import { api } from '../api/client';
 import type { DashboardSummary } from '../api/types';
 import { RunsTable } from '../components/RunsTable';
-import { EmptyState, ErrorState, Loading, PageHeader, StatusBadge } from '../components/ui';
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  PageHeader,
+  RefreshError,
+  StatusBadge,
+} from '../components/ui';
 import { formatDate, humanize, number, timeAgo } from '../lib/format';
 
 function Breakdown({ items }: { items: { value: string; count: number }[] }) {
@@ -60,27 +67,30 @@ function RunsChart({ days }: { days: DashboardSummary['runsLast7Days'] }) {
         </span>
         <span className="muted">{total} run(s) in the last 7 days</span>
       </figcaption>
-      <table className="sr-only">
-        <caption>Synchronisation runs per day</caption>
-        <thead>
-          <tr>
-            <th>Day</th>
-            <th>Succeeded</th>
-            <th>Partially failed</th>
-            <th>Failed</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((d) => (
-            <tr key={d.day}>
-              <td>{d.day}</td>
-              <td>{d.succeeded}</td>
-              <td>{d.partiallyFailed}</td>
-              <td>{d.failed}</td>
+      {/* The wrapper is what gets hidden: a table ignores the 1 px size and would widen the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>Synchronisation runs per day</caption>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Succeeded</th>
+              <th>Partially failed</th>
+              <th>Failed</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {days.map((d) => (
+              <tr key={d.day}>
+                <td>{d.day}</td>
+                <td>{d.succeeded}</td>
+                <td>{d.partiallyFailed}</td>
+                <td>{d.failed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }
@@ -92,7 +102,7 @@ export function DashboardPage() {
     refetchInterval: 15_000,
   });
   if (summary.isPending) return <Loading />;
-  if (summary.isError)
+  if (summary.isLoadingError)
     return <ErrorState error={summary.error} onRetry={() => summary.refetch()} />;
   const s = summary.data;
   const neverSynced =
@@ -101,6 +111,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard" description="Live figures from the integration database." />
+      <RefreshError query={summary} />
       {neverSynced ? (
         <div className="callout">
           <strong>No data has been synchronised yet.</strong> Open{' '}

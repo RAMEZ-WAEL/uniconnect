@@ -10,7 +10,7 @@
   --chrome: #0f2742;
   --chrome-ink: #dbe6f1;
   --chrome-muted: #8ea6be;
-  --accent: #0b7a72;
+  --accent: #0a6b64;
   --accent-ink: #ffffff;
   --accent-soft: #e0f2ef;
   --focus: #f59e0b;
@@ -480,6 +480,23 @@ tbody tr:hover {
 }
 tr.selected {
   background: var(--accent-soft) !important;
+}
+/* Twelve columns that should fit next to the menu on a laptop without scrolling. */
+.dense th,
+.dense td {
+  padding: 0.55rem 0.4rem;
+}
+.dense th {
+  letter-spacing: 0;
+}
+.who {
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dense th:first-child,
+.dense td:first-child {
+  padding-left: 0.75rem;
 }
 .num {
   text-align: right;
@@ -990,6 +1007,15 @@ figcaption {
 }
 
 /* ---------- responsive ---------- */
+/* With a record open next to the list, the list leaves out what the panel already says. */
+@media (min-width: 1101px) {
+  .split .in-detail {
+    display: none;
+  }
+}
+.small-screen-only {
+  display: none;
+}
 @media (max-width: 1100px) {
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1007,6 +1033,7 @@ figcaption {
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr; /* the bar keeps its height on short pages */
   }
   .sidebar {
     position: static;
@@ -1060,4 +1087,61 @@ figcaption {
 td.mono,
 td a.mono {
   white-space: nowrap;
+}
+
+/* On a phone or small tablet every row becomes a small card that names its own fields, so nothing is hidden
+   behind sideways scrolling. */
+@media (max-width: 860px) {
+  .small-screen-only {
+    display: contents;
+  }
+  .stack {
+    border: none;
+    background: none;
+    overflow: visible;
+  }
+  .stack table,
+  .stack tbody,
+  .stack tr,
+  .stack td {
+    display: block;
+  }
+  .stack thead {
+    display: none;
+  }
+  .stack tr {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.5rem 0.9rem;
+    margin-bottom: 0.75rem;
+  }
+  .stack td {
+    position: relative;
+    min-height: 2.1rem;
+    padding: 0.3rem 0 0.3rem 8rem;
+    border-bottom: none;
+    text-align: left;
+    white-space: normal;
+    max-width: none;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+  .stack td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 7.5rem;
+    color: var(--ink-2);
+    font: 0.78rem/1.7 var(--font);
+  }
+  .who {
+    max-width: none;
+  }
+  .stack td:empty {
+    display: none;
+  }
+  .stack td:first-child {
+    font-weight: 600;
+  }
 }

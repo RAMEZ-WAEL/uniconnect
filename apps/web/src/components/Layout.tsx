@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { errorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { humanize } from '../lib/format';
+import { ErrorBoundary } from './ErrorBoundary';
+import { Notice } from './ui';
 
 const NAV: { to: string; label: string; permission: string; section: string }[] = [
   { to: '/', label: 'Dashboard', permission: 'dashboard:read', section: 'Overview' },
@@ -25,15 +28,25 @@ export function Layout() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  // A link opens the next page at its top. Going back leaves the position to the browser.
+  useEffect(() => {
+    if (navigationType === 'PUSH') window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
   const items = NAV.filter((n) => can(n.permission));
   const sections = [...new Set(items.map((i) => i.section))];
 
   async function onLogout() {
     setLoggingOut(true);
+    setLogoutError(null);
     try {
       await logout();
-    } finally {
       navigate('/login', { replace: true });
+    } catch (error) {
+      setLogoutError(`You are still signed in. ${errorMessage(error)}`);
+      setLoggingOut(false);
     }
   }
 
@@ -94,7 +107,14 @@ export function Layout() {
         </div>
       </aside>
       <main id="main" className="content" tabIndex={-1}>
-        <Outlet />
+        {logoutError ? (
+          <Notice tone="bad" onClose={() => setLogoutError(null)}>
+            {logoutError}
+          </Notice>
+        ) : null}
+        <ErrorBoundary key={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   );

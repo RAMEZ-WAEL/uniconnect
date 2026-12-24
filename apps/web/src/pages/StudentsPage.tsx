@@ -1,31 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Facet, Page, Student } from '../api/types';
-import { SortHeader } from '../components/SortHeader';
+import { SortHeader, SortSelect } from '../components/SortHeader';
 import {
   EmptyState,
   ErrorState,
   Loading,
   PageHeader,
   Pagination,
+  RefreshError,
   SearchInput,
   Select,
   StatusBadge,
 } from '../components/ui';
 import { formatDateTime, humanize } from '../lib/format';
-import { useDebounced, useListParams } from '../lib/useListParams';
+import { useListParams, usePageFallback, useSearchText } from '../lib/useListParams';
 
 export function StudentsPage() {
   const { values, page, set, setPage } = useListParams(
     ['q', 'status', 'program', 'sort', 'dir'] as const,
     { sort: 'name', dir: 'asc' },
   );
-  const [search, setSearch] = useState(values.q);
-  const debounced = useDebounced(search);
-  useEffect(() => {
-    if (debounced !== values.q) set({ q: debounced });
-  }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps -- only react to the debounced text
+  const [search, setSearch] = useSearchText(values.q, (text) => set({ q: text }));
 
   const facets = useQuery({
     queryKey: ['students', 'facets'],
@@ -36,6 +32,7 @@ export function StudentsPage() {
     queryFn: () => api<Page<Student>>('/students', { query: { ...values, page, pageSize: 25 } }),
     placeholderData: (prev) => prev,
   });
+  usePageFallback(list.data?.pagination, page, setPage);
 
   return (
     <>
@@ -74,10 +71,21 @@ export function StudentsPage() {
             })),
           ]}
         />
+        <SortSelect
+          values={values}
+          set={set}
+          options={[
+            { field: 'name', label: 'Name' },
+            { field: 'studentNumber', label: 'Student no.' },
+            { field: 'intakeYear', label: 'Intake' },
+            { field: 'status', label: 'Status' },
+            { field: 'lastChangedAt', label: 'Last changed' },
+          ]}
+        />
       </div>
       {list.isPending ? (
         <Loading />
-      ) : list.isError ? (
+      ) : list.isLoadingError ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : list.data.data.length === 0 ? (
         <EmptyState
@@ -93,7 +101,8 @@ export function StudentsPage() {
         </EmptyState>
       ) : (
         <>
-          <div className="table-wrap">
+          <RefreshError query={list} />
+          <div className="table-wrap stack">
             <table>
               <thead>
                 <tr>
@@ -114,19 +123,23 @@ export function StudentsPage() {
               <tbody>
                 {list.data.data.map((s) => (
                   <tr key={s.id}>
-                    <td>
+                    <td data-label="Name">
                       {s.lastName}, {s.firstName}
                     </td>
-                    <td className="mono">{s.studentNumber}</td>
-                    <td className="truncate">{s.email}</td>
-                    <td>
+                    <td data-label="Student no." className="mono">
+                      {s.studentNumber}
+                    </td>
+                    <td data-label="Email" className="truncate">
+                      {s.email}
+                    </td>
+                    <td data-label="Programme">
                       {s.programName} <span className="muted small">({s.programCode})</span>
                     </td>
-                    <td>{s.intakeYear}</td>
-                    <td>
+                    <td data-label="Intake">{s.intakeYear}</td>
+                    <td data-label="Status">
                       <StatusBadge value={s.enrollmentStatus} />
                     </td>
-                    <td>{formatDateTime(s.lastChangedAt)}</td>
+                    <td data-label="Last changed">{formatDateTime(s.lastChangedAt)}</td>
                   </tr>
                 ))}
               </tbody>

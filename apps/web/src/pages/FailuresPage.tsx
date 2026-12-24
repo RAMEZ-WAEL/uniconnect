@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, errorMessage } from '../api/client';
 import type { Failure, Page, SyncRun } from '../api/types';
@@ -14,13 +14,14 @@ import {
   Notice,
   PageHeader,
   Pagination,
+  RefreshError,
   RunLink,
   SearchInput,
   Select,
   StatusBadge,
 } from '../components/ui';
 import { formatDateTime, humanize } from '../lib/format';
-import { useDebounced, useListParams } from '../lib/useListParams';
+import { useListParams, usePageFallback, useSearchText } from '../lib/useListParams';
 
 function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => void }) {
   const { can } = useAuth();
@@ -29,6 +30,11 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  // Below 1100 px the panel is not next to the list, so opening a record has to lead to it.
+  useEffect(() => {
+    if (window.innerWidth <= 1100) panel.current?.scrollIntoView();
+  }, []);
   const retry = useMutation({
     mutationFn: () => api<SyncRun>(`/failures/${failure.id}/retry`, { method: 'POST' }),
     onSuccess: (run) => {
@@ -42,7 +48,7 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
       api<Failure>(`/failures/${failure.id}/dismiss`, { method: 'POST', body: { reason } }),
     onSuccess: () => {
       setDismissOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ['failures'] });
+      void queryClient.invalidateQueries();
       onClose();
     },
     onError: (err) => {
@@ -54,7 +60,7 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
     (failure.details as { issues?: { path: string; message: string }[] } | null)?.issues ?? [];
 
   return (
-    <section className="panel detail-panel" aria-labelledby="failure-h">
+    <section ref={panel} className="panel detail-panel" aria-labelledby="failure-h">
       <div className="panel-header">
         <h2 id="failure-h">
           Failure: <span className="mono">{failure.externalId}</span>
@@ -120,7 +126,9 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
       ) : null}
       <h3>Record as received from the source</h3>
       {failure.payload ? (
-        <pre className="payload">{JSON.stringify(failure.payload, null, 2)}</pre>
+        <pre className="payload" tabIndex={0} aria-label="Record payload">
+          {JSON.stringify(failure.payload, null, 2)}
+        </pre>
       ) : (
         <p className="muted">No payload was captured (the record could not be fetched).</p>
       )}
@@ -157,6 +165,7 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
           <textarea
             id="dismiss-reason"
             rows={3}
+            maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
@@ -167,15 +176,12 @@ function FailureDetail({ failure, onClose }: { failure: Failure; onClose: () => 
 }
 
 export function FailuresPage() {
-  const { values, page, set, setPage } = useListParams(
+  const { values, page, set, setPage, href } = useListParams(
     ['status', 'source', 'category', 'q', 'id'] as const,
     { status: 'open' },
+    ['id'], // opening a record leaves the list where it is
   );
-  const [search, setSearch] = useState(values.q);
-  const debounced = useDebounced(search);
-  useEffect(() => {
-    if (debounced !== values.q) set({ q: debounced });
-  }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps -- only react to the debounced text
+  const [search, setSearch] = useSearchText(values.q, (text) => set({ q: text, id: '' }));
 
   const list = useQuery({
     queryKey: ['failures', values.status, values.source, values.category, values.q, page],
@@ -192,6 +198,7 @@ export function FailuresPage() {
       }),
     placeholderData: (prev) => prev,
   });
+  usePageFallback(list.data?.pagination, page, setPage);
   const detail = useQuery({
     queryKey: ['failures', 'detail', values.id],
     queryFn: () => api<Failure>(`/failures/${values.id}`),
@@ -225,7 +232,7 @@ export function FailuresPage() {
         <Select
           label="Source"
           value={values.source}
-          onChange={(v) => set({ source: v })}
+          onChange={(v) => set({ source: v, id: '' })}
           options={[
             { value: '', label: 'All sources' },
             { value: 'sis', label: 'Student Information System' },
@@ -235,7 +242,7 @@ export function FailuresPage() {
         <Select
           label="Category"
           value={values.category}
-          onChange={(v) => set({ category: v })}
+          onChange={(v) => set({ category: v, id: '' })}
           options={[
             { value: '', label: 'Any category' },
             { value: 'validation', label: 'Validation' },
@@ -248,7 +255,7 @@ export function FailuresPage() {
         <div>
           {list.isPending ? (
             <Loading />
-          ) : list.isError ? (
+          ) : list.isLoadingError ? (
             <ErrorState error={list.error} onRetry={() => list.refetch()} />
           ) : list.data.data.length === 0 ? (
             <EmptyState
@@ -262,7 +269,8 @@ export function FailuresPage() {
             </EmptyState>
           ) : (
             <>
-              <div className="table-wrap">
+              <RefreshError query={list} />
+              <div className="table-wrap stack">
                 <table>
                   <thead>
                     <tr>
@@ -270,32 +278,37 @@ export function FailuresPage() {
                       <th scope="col">Source</th>
                       <th scope="col">Category</th>
                       <th scope="col">Message</th>
-                      <th scope="col" className="num">
+                      <th scope="col" className="num in-detail">
                         Attempts
                       </th>
-                      <th scope="col">Last seen</th>
-                      <th scope="col">Status</th>
+                      <th scope="col" className="in-detail">
+                        Last seen
+                      </th>
+                      <th scope="col" className="in-detail">
+                        Status
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {list.data.data.map((f) => (
                       <tr key={f.id} className={values.id === f.id ? 'selected' : ''}>
-                        <td>
-                          <Link
-                            to={`?${new URLSearchParams({ ...Object.fromEntries(Object.entries(values).filter(([, v]) => v)), id: f.id })}`}
-                            className="mono"
-                          >
+                        <td data-label="Record">
+                          <Link to={href({ id: f.id })} className="mono">
                             {f.externalId}
                           </Link>
                         </td>
-                        <td>{f.source.key.toUpperCase()}</td>
-                        <td>
+                        <td data-label="Source">{f.source.key.toUpperCase()}</td>
+                        <td data-label="Category">
                           <StatusBadge value={f.category} />
                         </td>
-                        <td>{f.message}</td>
-                        <td className="num">{f.attempts}</td>
-                        <td>{formatDateTime(f.lastSeenAt)}</td>
-                        <td>
+                        <td data-label="Message">{f.message}</td>
+                        <td data-label="Attempts" className="num in-detail">
+                          {f.attempts}
+                        </td>
+                        <td data-label="Last seen" className="in-detail">
+                          {formatDateTime(f.lastSeenAt)}
+                        </td>
+                        <td data-label="Status" className="in-detail">
                           <StatusBadge value={f.status} label={humanize(f.status)} />
                         </td>
                       </tr>
@@ -310,8 +323,8 @@ export function FailuresPage() {
         {values.id ? (
           detail.isPending ? (
             <Loading />
-          ) : detail.isError ? (
-            <ErrorState error={detail.error} />
+          ) : detail.isLoadingError ? (
+            <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
           ) : (
             <FailureDetail
               key={detail.data.id + detail.data.status}

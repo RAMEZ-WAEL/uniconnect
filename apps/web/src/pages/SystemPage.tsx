@@ -1,7 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { SystemStatus } from '../api/types';
-import { ErrorState, KeyValue, Loading, PageHeader, StatusBadge } from '../components/ui';
+import {
+  ErrorState,
+  KeyValue,
+  Loading,
+  PageHeader,
+  RefreshError,
+  StatusBadge,
+} from '../components/ui';
 import { formatDateTime, formatDuration } from '../lib/format';
 
 function uptime(seconds: number) {
@@ -17,7 +24,7 @@ export function SystemPage() {
     refetchInterval: 10_000,
   });
   if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isLoadingError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const s = q.data;
   return (
     <>
@@ -25,6 +32,7 @@ export function SystemPage() {
         title="System status"
         description="Health of the API, its database and the connected source systems. Refreshes every 10 seconds."
       />
+      <RefreshError query={q} />
       <div
         className={`run-banner run-${s.status === 'ok' ? 'succeeded' : 'partially_failed'}`}
         role="status"
@@ -76,7 +84,7 @@ export function SystemPage() {
       </div>
       <section className="panel" aria-labelledby="src-h">
         <h2 id="src-h">Source systems</h2>
-        <div className="table-wrap">
+        <div className="table-wrap stack">
           <table>
             <thead>
               <tr>
@@ -92,15 +100,15 @@ export function SystemPage() {
             <tbody>
               {s.integrations.map((i) => (
                 <tr key={i.key}>
-                  <td>{i.name}</td>
-                  <td>
+                  <td data-label="System">{i.name}</td>
+                  <td data-label="Health">
                     <StatusBadge value={i.healthStatus} />
                   </td>
-                  <td>{formatDateTime(i.checkedAt)}</td>
-                  <td className="num">
+                  <td data-label="Last checked">{formatDateTime(i.checkedAt)}</td>
+                  <td data-label="Latency" className="num">
                     {i.latencyMs === null ? '—' : formatDuration(i.latencyMs)}
                   </td>
-                  <td>{i.error ?? '—'}</td>
+                  <td data-label="Error">{i.error ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { AuditEvent, Page } from '../api/types';
 import {
@@ -8,20 +7,17 @@ import {
   Loading,
   PageHeader,
   Pagination,
+  RefreshError,
   SearchInput,
   Select,
   StatusBadge,
 } from '../components/ui';
 import { formatDateTime } from '../lib/format';
-import { useDebounced, useListParams } from '../lib/useListParams';
+import { useListParams, usePageFallback, useSearchText } from '../lib/useListParams';
 
 export function AuditPage() {
   const { values, page, set, setPage } = useListParams(['action', 'outcome', 'actor'] as const);
-  const [actor, setActor] = useState(values.actor);
-  const debounced = useDebounced(actor);
-  useEffect(() => {
-    if (debounced !== values.actor) set({ actor: debounced });
-  }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps -- only react to the debounced text
+  const [actor, setActor] = useSearchText(values.actor, (text) => set({ actor: text }));
 
   const q = useQuery({
     queryKey: ['audit', values, page],
@@ -29,6 +25,7 @@ export function AuditPage() {
       api<Page<AuditEvent>>('/audit-events', { query: { ...values, page, pageSize: 30 } }),
     placeholderData: (prev) => prev,
   });
+  usePageFallback(q.data?.pagination, page, setPage);
   return (
     <>
       <PageHeader
@@ -65,13 +62,14 @@ export function AuditPage() {
       </div>
       {q.isPending ? (
         <Loading />
-      ) : q.isError ? (
+      ) : q.isLoadingError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : q.data.data.length === 0 ? (
         <EmptyState title="No audit events match" />
       ) : (
         <>
-          <div className="table-wrap">
+          <RefreshError query={q} />
+          <div className="table-wrap stack">
             <table>
               <thead>
                 <tr>
@@ -86,18 +84,18 @@ export function AuditPage() {
               <tbody>
                 {q.data.data.map((e) => (
                   <tr key={e.id}>
-                    <td>{formatDateTime(e.occurredAt)}</td>
-                    <td>
+                    <td data-label="When">{formatDateTime(e.occurredAt)}</td>
+                    <td data-label="Actor">
                       {e.actorEmail ?? 'system'}
                       {e.ip ? <span className="muted small block">{e.ip}</span> : null}
                     </td>
-                    <td>
+                    <td data-label="Action">
                       <code>{e.action}</code>
                     </td>
-                    <td>
+                    <td data-label="Outcome">
                       <StatusBadge value={e.outcome} />
                     </td>
-                    <td>
+                    <td data-label="Target">
                       {e.targetType ? (
                         <span>
                           {e.targetType}{' '}
@@ -107,7 +105,7 @@ export function AuditPage() {
                         '—'
                       )}
                     </td>
-                    <td className="details-cell">
+                    <td data-label="Details" className="details-cell">
                       <code>{JSON.stringify(e.details)}</code>
                     </td>
                   </tr>

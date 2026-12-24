@@ -2,7 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api/client';
 import type { Integration } from '../api/types';
-import { EmptyState, ErrorState, Loading, PageHeader, StatusBadge } from '../components/ui';
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  PageHeader,
+  RefreshError,
+  StatusBadge,
+} from '../components/ui';
 import { formatDuration, humanize, number, timeAgo } from '../lib/format';
 
 export function IntegrationsPage() {
@@ -12,7 +19,7 @@ export function IntegrationsPage() {
     refetchInterval: (query) => (query.state.data?.data.some((i) => i.activeRunId) ? 2000 : 15_000),
   });
   if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isLoadingError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 
   return (
     <>
@@ -20,6 +27,7 @@ export function IntegrationsPage() {
         title="Integrations"
         description="Independent university systems that UniConnect pulls data from."
       />
+      <RefreshError query={q} />
       {q.data.data.length === 0 ? (
         <EmptyState title="No integrations configured">
           Run <code>npm run db:seed</code> to register the demo source systems.

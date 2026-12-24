@@ -6,6 +6,9 @@ import type { Me } from '../api/types';
 interface AuthState {
   user: Me | null;
   loading: boolean;
+  /** Set when the server could not say who is signed in. */
+  error: unknown;
+  retry: () => void;
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<Me>;
   logout: () => Promise<void>;
@@ -55,24 +58,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    try {
-      await api('/auth/logout', { method: 'POST' });
-    } finally {
-      dropCachedData(queryClient);
-      queryClient.setQueryData(ME_KEY, null);
-    }
+    // If this fails the session is still open on the server, and saying otherwise would be wrong.
+    await api('/auth/logout', { method: 'POST' });
+    dropCachedData(queryClient);
+    queryClient.setQueryData(ME_KEY, null);
   }, [queryClient]);
 
   const value = useMemo<AuthState>(() => {
     const user = me.data ?? null;
     return {
       user,
-      loading: me.isPending,
+      loading: me.isPending || (me.isFetching && me.isLoadingError),
+      error: me.isLoadingError ? me.error : null,
+      retry: () => void me.refetch(),
       can: (permission) => !!user?.permissions.includes(permission),
       login,
       logout,
     };
-  }, [me.data, me.isPending, login, logout]);
+  }, [me, login, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
