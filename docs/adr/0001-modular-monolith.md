@@ -6,7 +6,8 @@
 ## Context
 
 UniConnect must show integration engineering (adapters, sync reliability, auditability) and be
-runnable on one laptop. The brief warns against microservices for their own sake.
+runnable on one laptop. Microservices would add
+network calls and deployments without solving a problem this project has.
 
 ## Decision
 

@@ -158,5 +158,4 @@ retry, dismiss) · Students · Staff · Users & roles · Audit log · System sta
 
 1. Foundation, tooling, migrations, seed. 2. Simulators + adapters. 3. Sync engine + runner.
 2. Auth/RBAC/audit. 5. Remaining API + OpenAPI. 6. Frontend. 7. E2E, CI, hardening, docs.
-   Acceptance criteria are the ones listed in the project brief; status is tracked in
-   `docs/PROGRESS.md`.
+   Results are in `docs/testing.md`, changes in `docs/CHANGELOG.md`.

@@ -1,5 +1,7 @@
 # UniConnect
 
+[![CI](https://github.com/RAMEZ-WAEL/uniconnect/actions/workflows/ci.yml/badge.svg)](https://github.com/RAMEZ-WAEL/uniconnect/actions/workflows/ci.yml)
+
 **A university systems integration hub.** UniConnect pulls records from independent university
 systems, validates and normalises them, stores them in PostgreSQL, and makes every
 synchronisation observable, retryable and auditable through a role-based web dashboard.
@@ -13,6 +15,51 @@ synchronisation observable, retryable and auditable through a role-based web das
 source fixes its data and one record is retried.
 
 ![Demo: sync, failure inspection, retry](docs/demo.gif)
+
+**At a glance:** 143 automated tests on every push, 19 of them in a real browser · 4,948 generated API
+requests and 6,000 with hostile values, without a server error · no known vulnerable dependencies.
+
+## The problem
+
+Student and staff records live in different systems, and each one has its own format, its own paging
+and its own bad days. A script that copies them at night works until one record is broken, one page
+is missing or the connection drops half way. Then nobody knows what was copied and what was not.
+
+UniConnect is built around that moment. Good records are saved, bad ones are kept with the reason and
+the original data, and running it again never makes things worse.
+
+## Three decisions
+
+**1. A content hash decides whether anything changed.** Every record is hashed without the source's own
+timestamps, and only a different hash is written. A second run on unchanged data writes nothing, and
+"updated" always means that a real field changed.
+
+**2. Temporary and permanent errors are treated differently.** A timeout or a 503 is retried with
+growing pauses. A wrong e-mail address is not, because it will be just as wrong in ten seconds. It goes
+to the failure inbox, where a person can see it.
+
+**3. The database allows one active run per source.** A check in the code would miss two requests that
+arrive together. A partial unique index does not. The price is an answer of 409 that the page has to
+explain.
+
+The reasoning behind these is in [ADR 0004](docs/adr/0004-sync-reliability.md).
+
+## Three bugs worth reading about
+
+**One character stopped a whole sync.** PostgreSQL does not store a NUL character in text. One record that
+contained it failed the whole run instead of only itself.
+
+**The second process that ended the first one's work.** At start, the API marked every unfinished run as
+interrupted. That is right after a crash and wrong when another process is still working on it. Every
+run now holds a lock in the database, which PostgreSQL releases by itself when that process dies. Only
+a run without its lock is closed.
+
+**A success with records missing.** When a source answered with an empty page in the middle, the run
+stopped reading there and reported success. The page number is now compared with the number of pages the source
+announced, and such a run no longer counts as a success.
+
+All 25 findings of that review, each with the test that failed first, are in
+[docs/testing.md](docs/testing.md#robustness-review-2026-12-24).
 
 ## What it does
 
@@ -78,7 +125,7 @@ apps/
   web/          React dashboard: src/{api,auth,components,lib,pages}, test/
   simulators/   SIS and HR simulator services, synthetic data revisions, control CLI
 e2e/            Playwright end-to-end tests
-docs/           Plan, progress log, architecture, database, API, testing, security, ADRs, OpenAPI
+docs/           Plan, changelog, architecture, database, API, testing, security, ADRs, OpenAPI
 infra/postgres/ Database init script used by Docker Compose
 .github/        CI workflow
 ```
@@ -185,7 +232,7 @@ Production-style run: `npm run build`, then `npm start -w @uniconnect/api` and s
 
 ## Documentation
 
-- [Implementation plan](docs/PLAN.md) and [progress log](docs/PROGRESS.md)
+- [Implementation plan](docs/PLAN.md) and [changelog](docs/CHANGELOG.md)
 - [Architecture](docs/architecture.md) · [Database](docs/database.md) · [API](docs/api.md)
 - [Testing](docs/testing.md) · [Security](docs/security.md) · [Troubleshooting](docs/troubleshooting.md)
 - [Architecture decision records](docs/adr)

@@ -21,10 +21,10 @@
 6. **Failure inbox.** One open failure per record with an attempt counter. A later successful or
    intentionally skipped version resolves it automatically; operators can retry, admins dismiss.
 7. **In-process runner.** Runs execute in the API process. On startup, runs left active are marked
-   failed (“Interrupted”) so the source is not blocked forever.
+   failed (“Interrupted”) so the source is not blocked forever. Since 2026-12-24 every run holds a
+   database lock, so the runs of another live process are left alone.
 
 ## Consequences
 
-Simple and fully testable on one machine. The in-process runner assumes one API instance;
-multiple instances would need a durable queue with leases and heartbeats instead of the startup
-recovery. Deletions in source systems are not handled.
+Simple and fully testable on one machine. A run still ends with the process that
+started it; continuing it elsewhere would need a durable queue. Deletions in source systems are not handled.
