@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/RAMEZ-WAEL/uniconnect/actions/workflows/ci.yml/badge.svg)](https://github.com/RAMEZ-WAEL/uniconnect/actions/workflows/ci.yml)
 
-**A university systems integration hub.** UniConnect pulls records from independent university
-systems, validates and normalises them, stores them in PostgreSQL, and makes every
-synchronisation observable, retryable and auditable through a role-based web dashboard.
+**A hub that syncs records between university systems.** UniConnect pulls student and staff records from
+separate systems, checks them and stores them in PostgreSQL. A web dashboard shows what each sync did,
+and failed records can be retried from there.
 
 > All data is synthetic. UniConnect ships with two simulated source systems and never contacts
 > a real university system.
@@ -21,11 +21,11 @@ requests and 6,000 with hostile values, without a server error · no known vulne
 
 ## The problem
 
-Student and staff records live in different systems, and each one has its own format, its own paging
-and its own bad days. A script that copies them at night works until one record is broken, one page
+Student and staff records live in different systems, and each one has its own format and its own way of
+paging and failing. A script that copies them at night works until one record is broken, one page
 is missing or the connection drops half way. Then nobody knows what was copied and what was not.
 
-UniConnect is built around that moment. Good records are saved, bad ones are kept with the reason and
+UniConnect is built for that case. Good records are saved, bad ones are kept with the reason and
 the original data, and running it again never makes things worse.
 
 ## Three decisions
@@ -44,12 +44,12 @@ explain.
 
 The reasoning behind these is in [ADR 0004](docs/adr/0004-sync-reliability.md).
 
-## Three bugs worth reading about
+## Three bugs I found in the last review
 
 **One character stopped a whole sync.** PostgreSQL does not store a NUL character in text. One record that
 contained it failed the whole run instead of only itself.
 
-**The second process that ended the first one's work.** At start, the API marked every unfinished run as
+**A second process closed runs that were still working.** At start, the API marked every unfinished run as
 interrupted. That is right after a crash and wrong when another process is still working on it. Every
 run now holds a lock in the database, which PostgreSQL releases by itself when that process dies. Only
 a run without its lock is closed.
@@ -242,11 +242,6 @@ Production-style run: `npm run build`, then `npm start -w @uniconnect/api` and s
 UniConnect is a portfolio project, not a production service. Notable gaps are listed in
 [`docs/security.md`](docs/security.md#known-limitations): no SSO, syncs run inside the API
 process (no job queue), in-memory login rate limiting, records deleted at the source are not detected.
-
-## How this was built
-
-
-The design decisions, the review findings and the checks are written down in [docs](docs/), so you can judge the result yourself.
 
 ## Copyright
 
