@@ -44,7 +44,7 @@ explain.
 
 The reasoning behind these is in [ADR 0004](docs/adr/0004-sync-reliability.md).
 
-## Three bugs I found in the last review
+## Three bugs found in the last review
 
 **One character stopped a whole sync.** PostgreSQL does not store a NUL character in text. One record that
 contained it failed the whole run instead of only itself.
